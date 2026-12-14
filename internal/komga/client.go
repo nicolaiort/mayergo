@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"mayergo/internal/api"
@@ -46,4 +47,32 @@ func (c *Client) Books(ctx context.Context, id string) ([]syncer.Book, error) {
 		}
 	}
 	return books, nil
+}
+func (c *Client) MangaID(ctx context.Context, id string) (int, error) {
+	var series struct {
+		Metadata struct{ Links []struct{ Label, URL string } }
+	}
+	if err := c.http.Do(ctx, c.base+"/api/v1/series/"+url.PathEscape(id), nil, false, &series); err != nil {
+		return 0, err
+	}
+	var result int
+	for _, link := range series.Metadata.Links {
+		if !strings.EqualFold(strings.TrimSpace(link.Label), "anilist") {
+			continue
+		}
+		u, err := url.Parse(link.URL)
+		if err != nil || u.User != nil || !strings.EqualFold(u.Host, "anilist.co") || (u.Scheme != "https" && u.Scheme != "http") || !strings.HasPrefix(u.Path, "/manga/") {
+			return 0, errors.New("invalid AniList manga link")
+		}
+		number, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/manga/"), "/")
+		n, err := strconv.ParseUint(number, 10, 31)
+		if err != nil || n == 0 || result != 0 && result != int(n) {
+			return 0, errors.New("invalid or conflicting AniList manga IDs")
+		}
+		result = int(n)
+	}
+	if result == 0 {
+		return 0, errors.New("missing anilist link")
+	}
+	return result, nil
 }

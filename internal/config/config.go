@@ -12,9 +12,9 @@ import (
 )
 
 type Series struct {
-	Komga   string `json:"komga_id"`
-	AniList int    `json:"anilist_id"`
-	Unit    string `json:"unit"`
+	Komga      string `json:"komga_id"`
+	ExpectedID *int   `json:"anilist_id"`
+	Unit       string `json:"unit"`
 }
 type Config struct {
 	URL      string        `json:"komga_url"`
@@ -54,10 +54,16 @@ func parse(r io.Reader) (Config, error) {
 	}
 	sources, targets := map[string]bool{}, map[int]bool{}
 	for i, s := range c.Series {
-		if s.Komga == "" || strings.TrimSpace(s.Komga) != s.Komga || s.Komga == "." || s.Komga == ".." || s.AniList <= 0 || sources[s.Komga] || targets[s.AniList] || (s.Unit != "chapter" && s.Unit != "volume") {
+		if s.Komga == "" || strings.TrimSpace(s.Komga) != s.Komga || s.Komga == "." || s.Komga == ".." || sources[s.Komga] || (s.Unit != "chapter" && s.Unit != "volume") {
 			return Config{}, fmt.Errorf("invalid or duplicate mapping at series[%d]", i)
 		}
-		sources[s.Komga], targets[s.AniList] = true, true
+		sources[s.Komga] = true
+		if id := s.ExpectedID; id != nil {
+			if *id <= 0 || *id > 2147483647 || targets[*id] {
+				return Config{}, fmt.Errorf("invalid or duplicate anilist_id at series[%d]", i)
+			}
+			targets[*id] = true
+		}
 	}
 	return c, nil
 }

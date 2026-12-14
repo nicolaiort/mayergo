@@ -93,3 +93,45 @@ func (c *Client) Media(ctx context.Context, id int) (syncer.Media, error) {
 	m.Entry = &syncer.Entry{ID: e.ID, Status: e.Status, Progress: *e.Progress, ProgressVolumes: *e.ProgressVolumes}
 	return m, nil
 }
+
+// Save sends one mutation only. A lost response is reconciled by reading back.
+func (c *Client) Save(ctx context.Context, id int, e *syncer.Entry, d syncer.Decision) error {
+	key, target := "mediaId: $id, status: CURRENT", id
+	if e != nil {
+		key, target = "id: $id", e.ID
+	}
+	query := fmt.Sprintf(`mutation ($id: Int!, $value: Int!) {
+ SaveMediaListEntry(%s, %s: $value) { id mediaId status value: %s }
+ }`, key, d.Field, d.Field)
+	var data struct {
+		SaveMediaListEntry struct {
+			ID, MediaID, Value int
+			Status             string
+		}
+	}
+	err := c.request(ctx, query, map[string]int{"id": target, "value": d.New}, true, &data)
+	if err == nil {
+		saved := data.SaveMediaListEntry
+		if saved.ID <= 0 || saved.MediaID != id || e != nil && saved.ID != e.ID || saved.Value != d.New || saved.Status != "CURRENT" {
+			return errors.New("unexpected mutation result")
+		}
+		return nil
+	}
+	if errors.Is(err, api.Unauthorized) || ctx.Err() != nil {
+		return err
+	}
+	check, readErr := c.Media(ctx, id)
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	if check.Entry != nil && check.Entry.Status == "CURRENT" && (e == nil || e.ID == check.Entry.ID) {
+		value := check.Entry.Progress
+		if d.Field == "progressVolumes" {
+			value = check.Entry.ProgressVolumes
+		}
+		if value == d.New {
+			return nil
+		}
+	}
+	return err
+}

@@ -1,0 +1,150 @@
+package anilist
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"mayergo/internal/config"
+	"mayergo/internal/komga"
+	"mayergo/internal/syncer"
+)
+
+func TestSync(t *testing.T) {
+	for _, scenario := range []string{"update", "create", "disconnect", "changed", "rate", "page", "account", "graphql", "omitted", "novel", "duplicate", "badlink", "forbidden"} {
+		t.Run(scenario, func(t *testing.T) {
+			var writes, reads, viewers atomic.Int32
+			create := scenario == "create"
+			unit := "chapter"
+			if create {
+				unit = "volume"
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					if r.Header.Get("X-API-Key") == "" || !strings.HasPrefix(r.URL.Path, "/prefix/api/v1/series/") {
+						t.Error("invalid Komga request")
+					}
+					if !strings.HasSuffix(r.URL.Path, "/books") {
+						link := "https://anilist.co/manga/42/Title/"
+						if scenario == "badlink" {
+							link = "https://anilist.co/anime/42"
+						}
+						fmt.Fprintf(w, `{"metadata":{"links":[{"label":"other","url":"x"},{"label":"anilist","url":%q}]}}`, link)
+						return
+					}
+					if r.URL.Query().Get("page") == "0" {
+						fmt.Fprint(w, `{"number":0,"totalPages":2,"content":[{"metadata":{"number":"1"},"readProgress":{"completed":true}}]}`)
+						return
+					}
+					if scenario == "page" {
+						w.WriteHeader(400)
+						return
+					}
+					fmt.Fprint(w, `{"number":1,"totalPages":2,"content":[{"metadata":{"number":"2"}}]}`)
+					return
+				}
+				var req struct {
+					Query     string
+					Variables map[string]int
+				}
+				if r.Method != "POST" || r.Header.Get("Authorization") == "" || json.NewDecoder(r.Body).Decode(&req) != nil {
+					t.Error("invalid GraphQL request")
+					return
+				}
+				switch {
+				case strings.Contains(req.Query, "Viewer"):
+					if viewers.Add(1) == 1 && scenario == "rate" {
+						w.Header().Set("Retry-After", "0")
+						w.WriteHeader(429)
+						return
+					}
+					fmt.Fprint(w, `{"data":{"Viewer":{"id":7}}}`)
+				case strings.Contains(req.Query, "mutation"):
+					writes.Add(1)
+					args := req.Query
+					if create {
+						if req.Variables["id"] != 42 || !strings.Contains(args, "mediaId: $id, status: CURRENT, progressVolumes: $value") || strings.Contains(args, "progress:") {
+							t.Error(req.Query)
+						}
+					} else if req.Variables["id"] != 8 || !strings.Contains(args, "(id: $id, progress: $value)") || strings.Contains(args, "progressVolumes") {
+						t.Error(req.Query)
+					}
+					if req.Variables["value"] != 1 {
+						t.Error(req.Variables)
+					}
+					if scenario == "disconnect" {
+						panic(http.ErrAbortHandler)
+					}
+					fmt.Fprint(w, `{"data":{"SaveMediaListEntry":{"id":8,"mediaId":42,"status":"CURRENT","value":1}}}`)
+				default:
+					if req.Variables["id"] != 42 {
+						t.Error(req.Variables)
+					}
+					n := reads.Add(1)
+					switch scenario {
+					case "graphql":
+						fmt.Fprint(w, `{"errors":[{"message":"failure"}]}`)
+						return
+					case "forbidden":
+						w.WriteHeader(403)
+						return
+					case "omitted":
+						fmt.Fprint(w, `{"data":{"Media":{"id":42,"format":"MANGA","chapters":null,"volumes":null}}}`)
+						return
+					case "novel":
+						fmt.Fprint(w, `{"data":{"Media":{"id":42,"format":"NOVEL","chapters":null,"volumes":null,"mediaListEntry":null}}}`)
+						return
+					}
+					progress := writes.Load()
+					if scenario == "changed" && n >= 2 {
+						progress = 3
+					}
+					entry := fmt.Sprintf(`{"id":8,"status":"CURRENT","progress":%d,"progressVolumes":%d}`, progress, progress)
+					if create && progress == 0 {
+						entry = "null"
+					}
+					fmt.Fprintf(w, `{"data":{"Media":{"id":42,"format":"MANGA","chapters":null,"volumes":1,"mediaListEntry":%s}}}`, entry)
+				}
+			}))
+			defer server.Close()
+			target := New(t.Name())
+			target.endpoint = server.URL
+			target.http.Spacing = 0
+			cfg := config.Config{User: 7, Create: true, Series: []config.Series{{Komga: "s", Unit: unit}}}
+			if scenario == "account" {
+				cfg.User = 5
+			}
+			if scenario == "duplicate" {
+				cfg.Series = append(cfg.Series, config.Series{Komga: "b", Unit: unit})
+			}
+			runner := syncer.Runner{Source: komga.New(server.URL+"/prefix", t.Name()), Target: target, Config: cfg, Apply: true}
+			switch scenario {
+			case "update", "create", "disconnect", "rate":
+				for i, apply := range []bool{false, true, true} {
+					runner.Apply = apply
+					if err := runner.Run(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+					if writes.Load() != int32(min(i, 1)) {
+						t.Fatal("wrong mutation count", writes.Load())
+					}
+				}
+				if scenario == "disconnect" && reads.Load() != 5 {
+					t.Fatal("missing reconciliation")
+				}
+			case "changed":
+				if err := runner.Run(t.Context()); err != nil || writes.Load() != 0 {
+					t.Fatal("external change overwritten", err)
+				}
+			default:
+				if err := runner.Run(t.Context()); err == nil || writes.Load() != 0 {
+					t.Fatal("expected failure without mutation")
+				}
+			}
+		})
+	}
+}
