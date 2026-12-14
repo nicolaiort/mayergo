@@ -37,7 +37,8 @@ nav,.setting{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav a,articl
 {{else}}<p>No series found yet. Check the latest sync on Overview.</p>{{end}}
 {{end}}
 {{else}}
-<h1>Sync overview</h1>
+<header style="margin-bottom:0"><h1>Sync overview</h1>
+<form method="post" action="/sync"><button class="save" {{if .Running}}disabled{{end}}>Sync now</button></form></header>
 <p>Komga → AniList · {{if .Apply}}Apply mode{{else}}Preview{{end}} · Interval {{.Interval}} {{if .Running}}· <mark>Sync in progress …</mark>{{end}}</p>
 {{if .Runs}}{{with index .Runs 0}}
 <h2>Latest sync</h2><section>

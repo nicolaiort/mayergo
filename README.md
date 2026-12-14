@@ -61,6 +61,8 @@ Keep the existing `data` volume. A single legacy account retains its owner, hist
 
 ## Running syncs
 
+**Sync now** on the overview checks all enabled series immediately, bypassing the cache for one run. It respects `SYNC_APPLY` and is disabled during a sync.
+
 Check `old`, `new`, manga ID and unit for a known series in preview. Stop the scheduled service before running a one-off sync to avoid concurrent writes:
 
 ```sh

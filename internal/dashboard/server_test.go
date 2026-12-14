@@ -34,6 +34,8 @@ func TestLogin(t *testing.T) {
 		return []syncer.Report{{Items: []syncer.Item{{Title: "Secret <title>"}}}}, nil
 	}}
 	h := s.Handler()
+	started := 0
+	s.SyncNow = func() { started++ }
 	request := func(method, path string, c *http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, nil)
 		if c != nil {
@@ -42,6 +44,9 @@ func TestLogin(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
+	}
+	if request("POST", "/sync", nil).Code != 401 || started != 0 {
+		t.Fatal("anonymous sync")
 	}
 	if strings.Contains(request("GET", "/", nil).Body.String(), "Secret") {
 		t.Fatal("anonymous access")
@@ -61,6 +66,14 @@ func TestLogin(t *testing.T) {
 		t.Fatal(result.StatusCode)
 	}
 	session := result.Cookies()[1]
+	if request("POST", "/sync", session).Code != 303 || started != 1 {
+		t.Fatal("manual sync failed")
+	}
+	s.Running = func() bool { return true }
+	request("POST", "/sync", session)
+	if started != 1 {
+		t.Fatal("overlapping sync")
+	}
 	if body := request("GET", "/", session).Body.String(); !strings.Contains(body, "Secret &lt;title&gt;") {
 		t.Fatal(body)
 	}

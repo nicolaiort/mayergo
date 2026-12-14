@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	runner := syncer.Runner{Config: cfg, Apply: cfg.Apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key)}
-	var running atomic.Bool
+	var running, manual atomic.Bool
 	wake := make(chan struct{}, 1)
 	notify := func() {
 		select {
@@ -105,7 +105,13 @@ func run(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Library: store, Notify: notify, Running: running.Load, Apply: cfg.Apply, Interval: cfg.Interval}
+			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Library: store, Notify: notify, Apply: cfg.Apply, Interval: cfg.Interval}
+			web.Running = func() bool { return running.Load() || manual.Load() }
+			web.SyncNow = func() {
+				if manual.CompareAndSwap(false, true) {
+					notify()
+				}
+			}
 			web.Connect = func(ctx context.Context, value string) error {
 				id, err := anilist.New(value).Viewer(ctx)
 				if err != nil {
@@ -138,6 +144,7 @@ func run(ctx context.Context, args []string) error {
 	for ctx.Err() == nil {
 		if runner.Target != nil {
 			running.Store(true)
+			runner.Full = manual.Swap(false) || *full
 			err = runner.Run(ctx)
 			running.Store(false)
 			if args[0] == "sync" {

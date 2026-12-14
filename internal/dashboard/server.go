@@ -29,6 +29,7 @@ type Server struct {
 		SetBooks(string, int, map[string]string) error
 	}
 	Notify   func()
+	SyncNow  func()
 	OAuth    oauth2.Config
 	Recent   func() ([]syncer.Report, error)
 	Connect  func(context.Context, string) error
@@ -55,6 +56,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.HandleFunc("GET /series", s.home)
 	mux.HandleFunc("POST /series", s.saveSeries)
+	mux.HandleFunc("POST /sync", s.syncNow)
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
 	mux.HandleFunc("POST /logout", s.logout)
@@ -114,6 +116,20 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, "mg_session", "", -1)
 	http.Redirect(w, r, "/", 303)
 }
+func (s *Server) syncNow(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	logged := s.authenticated(r)
+	s.mu.Unlock()
+	if !logged {
+		http.Error(w, "Sign in first", http.StatusUnauthorized)
+		return
+	}
+	if !s.Running() {
+		s.SyncNow()
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
 func (s *Server) saveSeries(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	logged := s.authenticated(r)
