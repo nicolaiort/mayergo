@@ -31,7 +31,7 @@ func (s *Store) Reconcile(instance string, series []syncer.SeriesInfo) error {
 	if _, err = tx.Exec(`UPDATE series SET present=0`); err != nil {
 		return err
 	}
-	stmt, err := tx.Prepare(`INSERT INTO series(source,instance,target,title,problem,present) VALUES(?,?,?,?,?,1)
+	stmt, err := tx.Prepare(`INSERT INTO series(source,instance,target,title,problem,present,unit) VALUES(?,?,?,?,?,1,?)
  ON CONFLICT(source) DO UPDATE SET
  unit=CASE WHEN instance=excluded.instance AND target=excluded.target AND excluded.problem='' THEN unit ELSE 'off' END,
  instance=excluded.instance,target=excluded.target,title=excluded.title,problem=excluded.problem,present=1
@@ -42,11 +42,15 @@ func (s *Store) Reconcile(instance string, series []syncer.SeriesInfo) error {
 	defer stmt.Close()
 	for i := range series {
 		row := &series[i]
-		if err = stmt.QueryRow(row.Komga, instance, row.ID, row.Title, row.Problem).Scan(&row.Unit, &row.Revision); err != nil {
+		initial := "auto"
+		if row.ID <= 0 || row.Problem != "" {
+			initial = "off"
+		}
+		if err = stmt.QueryRow(row.Komga, instance, row.ID, row.Title, row.Problem, initial).Scan(&row.Unit, &row.Revision); err != nil {
 			return err
 		}
 	}
-	if _, err = tx.Exec(`DELETE FROM series WHERE present=0;
+	if _, err = tx.Exec(`DELETE FROM series WHERE present=0 AND unit!='off';
  DELETE FROM mixed_books WHERE source NOT IN (SELECT source FROM series WHERE unit='mixed');
  DELETE FROM cache WHERE source NOT IN (SELECT source FROM series WHERE unit!='off')`); err != nil {
 		return err
@@ -55,7 +59,7 @@ func (s *Store) Reconcile(instance string, series []syncer.SeriesInfo) error {
 }
 
 func (s *Store) Catalog() ([]syncer.SeriesInfo, error) {
-	rows, err := s.db.Query(`SELECT source,target,title,unit,problem FROM series ORDER BY title COLLATE NOCASE,source`)
+	rows, err := s.db.Query(`SELECT source,target,title,unit,problem FROM series WHERE present=1 ORDER BY title COLLATE NOCASE,source`)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +76,7 @@ func (s *Store) Catalog() ([]syncer.SeriesInfo, error) {
 }
 
 func (s *Store) SetUnit(source string, target int, unit string) error {
-	if target <= 0 || unit != "off" && unit != "chapter" && unit != "volume" && unit != "mixed" {
+	if target <= 0 || unit != "auto" && unit != "off" && unit != "chapter" && unit != "volume" && unit != "mixed" {
 		return errors.New("invalid series setting")
 	}
 	tx, err := s.db.Begin()
@@ -80,7 +84,7 @@ func (s *Store) SetUnit(source string, target int, unit string) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE series SET unit=?,revision=revision+1 WHERE source=? AND target=? AND problem=''`, unit, source, target)
+	res, err := tx.Exec(`UPDATE series SET unit=?,revision=revision+1 WHERE source=? AND target=? AND problem='' AND present=1`, unit, source, target)
 	if err != nil {
 		return err
 	}

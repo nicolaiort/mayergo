@@ -116,6 +116,9 @@ func TestSeriesSettings(t *testing.T) {
 	if body := request("GET", "/series", "", true).Body.String(); !strings.Contains(body, "Manage books") {
 		t.Fatal(body)
 	}
+	if err := db.Reconcile("host", rows); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.Classify(rows[0], []syncer.Book{{ID: "a", Title: "Ambiguous", Number: "1"}}); err != nil {
 		t.Fatal(err)
 	}

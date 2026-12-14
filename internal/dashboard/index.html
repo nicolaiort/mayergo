@@ -24,14 +24,14 @@ nav,.setting{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav a,articl
 <button class="save">Save book settings</button></form>
 {{else}}<p>No books yet. Refresh after the next sync.</p><a href="/series?source={{.Selected.Komga}}">Refresh books</a>{{end}}
 {{else}}
-<h1>Series</h1><p>New series start off. Choose what each Komga book represents. {{if .Apply}}Saving starts a sync that can write to AniList.{{else}}Saving starts a preview.{{end}}</p>
+<h1>Series</h1><p>New series use Auto. It detects chapters and volumes from book titles and matching numbers. If any book is unclear, choose a unit or use Mixed to assign books individually. {{if .Apply}}Saving starts a sync that can write to AniList.{{else}}Saving starts a preview.{{end}}</p>
 {{range .Series}}
 <form class="setting" method="post" action="/series">
 <label for="series-{{.Komga}}">{{if .Title}}{{.Title}}{{else}}{{.Komga}}{{end}}<small>{{.Komga}}{{if .ID}} · AniList #{{.ID}}{{end}}</small></label>
 {{if .Problem}}<span class="bad">{{.Problem}}</span>{{else}}
 <input type="hidden" name="source" value="{{.Komga}}"><input type="hidden" name="target" value="{{.ID}}">
 {{if eq .Unit "mixed"}}<a href="/series?source={{.Komga}}">Manage books</a>{{end}}
-<select name="unit" id="series-{{.Komga}}"><option value="off">Off</option>
+<select name="unit" id="series-{{.Komga}}"><option value="auto" {{if eq .Unit "auto"}}selected{{end}}>Auto</option><option value="off" {{if eq .Unit "off"}}selected{{end}}>Off</option>
 <option value="chapter" {{if eq .Unit "chapter"}}selected{{end}}>Chapters</option><option value="volume" {{if eq .Unit "volume"}}selected{{end}}>Volumes</option><option value="mixed" {{if eq .Unit "mixed"}}selected{{end}}>Mixed</option></select>
 <button>Save</button>{{end}}</form>
 {{else}}<p>No series found yet. Check the latest sync on Overview.</p>{{end}}

@@ -36,6 +36,12 @@ func inferUnit(b syncer.Book) string {
 
 // Classify keeps manual assignments only while the book metadata is unchanged.
 func (s *Store) Classify(series syncer.SeriesInfo, books []syncer.Book) error {
+	if series.Unit == "auto" {
+		for i := range books {
+			books[i].Unit = inferUnit(books[i])
+		}
+		return nil
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

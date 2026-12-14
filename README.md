@@ -48,12 +48,13 @@ Each run discovers accessible Komga series and reads their `anilist` metadata li
 
 | Mode | Behavior |
 | --- | --- |
-| Off | Default for new series and changed targets. No book or AniList media requests. |
+| Auto | Default for new linked series. Detects chapters and volumes separately from explicit titles matching the metadata number (e.g. `Chapter 1`, `Band 2`). If any book is ambiguous, the series is skipped. |
+| Off | No book or AniList media requests. Changed targets and invalid links are switched off. |
 | Chapters | Each book counts as one chapter (`progress`). |
 | Volumes | Each book counts as one volume (`progressVolumes`). |
 | Mixed | Chapters and volumes are counted separately, so chapter 1 and volume 1 can coexist. |
 
-In **Mixed**, explicit titles such as `Chapter 1` or `Vol. 2` with matching metadata numbers identify the unit. Under **Manage books**, assign the remaining books, correct a unit or choose **Ignore** for extras and collections. Unassigned books pause the series. Only consecutive completed books count. Duplicate, missing or non-integer numbers block the affected unit. Resetting progress in Komga never lowers AniList progress.
+Existing settings, including **Off**, are preserved on upgrade. **Auto** evaluates the current metadata each time books are fetched. For ambiguous titles, choose **Chapters** or **Volumes** for the whole series, or use **Mixed**. In **Mixed**, open **Manage books** to assign remaining books, correct a unit or choose **Ignore** for extras and collections. Unassigned books pause the series. Only consecutive completed books count. Duplicate, missing or non-integer numbers block the affected unit. Resetting progress in Komga never lowers AniList progress.
 
 ### Upgrading from JSON
 

@@ -158,7 +158,7 @@ func (r Runner) series(ctx context.Context, s SeriesInfo) ([]Decision, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.Unit != "mixed" {
+	if s.Unit != "mixed" && s.Unit != "auto" {
 		d, err := r.syncUnit(ctx, s, s.Unit, books)
 		if err != nil {
 			return nil, err
@@ -176,6 +176,9 @@ func (r Runner) series(ctx context.Context, s SeriesInfo) ([]Decision, error) {
 		case "off":
 			continue
 		default:
+			if s.Unit == "auto" {
+				return []Decision{{Action: "skip", Reason: "Auto could not identify every book. Choose Chapters, Volumes or Mixed in Series."}}, nil
+			}
 			return []Decision{{Action: "skip", Reason: "assign unclassified books in Series"}}, nil
 		}
 	}

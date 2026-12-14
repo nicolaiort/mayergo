@@ -2,6 +2,7 @@ package history_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -39,6 +40,52 @@ func (s *service) Save(_ context.Context, _ int, _ *syncer.Entry, d syncer.Decis
 	s.writes++
 	s.fields = append(s.fields, d.Field)
 	return nil
+}
+
+func TestAutoMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE series(source TEXT PRIMARY KEY,instance TEXT,target INTEGER,title TEXT,problem TEXT,present INTEGER,revision INTEGER,unit TEXT CHECK(unit IN ('off','chapter','volume','mixed')));
+	INSERT INTO series VALUES('existing','',2,'Example','',1,3,'off')`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := history.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	rows := []syncer.SeriesInfo{{Komga: "existing", ID: 2}, {Komga: "new", ID: 1}}
+	if err := store.Reconcile("", rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Unit != "off" || rows[0].Revision != 3 || rows[1].Unit != "auto" {
+		t.Fatal(rows)
+	}
+	if err := store.SetUnit("existing", 2, "auto"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAuto(t *testing.T) {
+	store, err := history.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	api := &service{books: []syncer.Book{{Title: "Chapter 1", Number: "1", Completed: true}, {Title: "Band 2", Number: "1", Completed: true}}}
+	runner := syncer.Runner{Source: api, Target: api, Store: store, Apply: true}
+	if err := runner.Run(t.Context()); err != nil || api.writes != 0 {
+		t.Fatal(err, api.fields)
+	}
+	api.books[1].Title = "Band 1"
+	if err := runner.Run(t.Context()); err != nil || api.writes != 2 || api.fields[0] != "progress" || api.fields[1] != "progressVolumes" {
+		t.Fatal(err, api.fields)
+	}
 }
 
 func TestMixed(t *testing.T) {
@@ -107,7 +154,8 @@ func TestIncremental(t *testing.T) {
 			t.Fatal(reports, err)
 		}
 	}
-	run(0)
+	run(1)
+	api.calls = 0
 	store, err := history.Open(path)
 	if err != nil {
 		t.Fatal(err)

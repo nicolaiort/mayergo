@@ -20,20 +20,60 @@ func Open(path string) (*Store, error) {
 	_, err = db.Exec(`PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, report BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1), viewer INTEGER NOT NULL CHECK(viewer>0));
- CREATE TABLE IF NOT EXISTS series(
-   source TEXT PRIMARY KEY, instance TEXT NOT NULL, target INTEGER NOT NULL,
-   title TEXT NOT NULL, problem TEXT NOT NULL, present INTEGER NOT NULL,
-   revision INTEGER NOT NULL DEFAULT 0,
-   unit TEXT NOT NULL DEFAULT 'off' CHECK(unit IN ('off','chapter','volume','mixed')));
  CREATE TABLE IF NOT EXISTS mixed_books(
    source TEXT NOT NULL, book TEXT NOT NULL, title TEXT NOT NULL, number TEXT NOT NULL,
    unit TEXT NOT NULL DEFAULT '', PRIMARY KEY(source,book));
  CREATE TABLE IF NOT EXISTS cache(source TEXT PRIMARY KEY, version TEXT NOT NULL, checked INTEGER NOT NULL);`)
+	if err == nil {
+		err = migrateSeries(db)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	return &Store{db}, nil
+}
+
+// SQLite requires a table rebuild to extend the unit CHECK constraint.
+func migrateSeries(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version >= 1 {
+		return nil
+	}
+	var legacy bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='series')`).Scan(&legacy); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err := tx.Exec(`ALTER TABLE series RENAME TO series_legacy`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`CREATE TABLE series(
+   source TEXT PRIMARY KEY, instance TEXT NOT NULL, target INTEGER NOT NULL,
+   title TEXT NOT NULL, problem TEXT NOT NULL, present INTEGER NOT NULL,
+   revision INTEGER NOT NULL DEFAULT 0,
+   unit TEXT NOT NULL DEFAULT 'auto' CHECK(unit IN ('auto','off','chapter','volume','mixed')))`); err != nil {
+		return err
+	}
+	if legacy {
+		if _, err := tx.Exec(`INSERT INTO series SELECT source,instance,target,title,problem,present,revision,unit FROM series_legacy;
+ DROP TABLE series_legacy`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`PRAGMA user_version=1`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 func (s *Store) Close() error { return s.db.Close() }
 
