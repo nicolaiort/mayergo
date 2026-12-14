@@ -1,0 +1,33 @@
+name: PR
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Test
+      run: go test -race ./...
+
+    - name: Vet
+      run: go vet ./...
+
+    - name: Build static binary
+      run: CGO_ENABLED=0 go build -trimpath ./cmd/mayergo
+
+    - name: Check Compose configuration
+      run: docker compose config --quiet

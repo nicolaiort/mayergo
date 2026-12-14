@@ -1,0 +1,55 @@
+name: Weekly Patch Release
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-patch-release
+  cancel-in-progress: false
+
+jobs:
+  patch-release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine next patch tag
+        id: patch
+        run: |
+          set -euo pipefail
+          last=$(git tag --merged HEAD | awk '/^v?[0-9]+\.[0-9]+\.[0-9]+$/ {print substr($0,1+($0 ~ /^v/)), $0}' | sort -V | tail -n 1 | cut -d' ' -f2)
+          if [[ -z "$last" ]]; then
+            echo 'No release tag found, skipping.'
+            exit 0
+          fi
+          if git diff --quiet "$last" HEAD -- go.mod go.sum Dockerfile; then
+            echo "No dependency updates since $last, skipping."
+            exit 0
+          fi
+          echo "tag=${last%.*}.$((10#${last##*.} + 1))" >> "$GITHUB_OUTPUT"
+
+      - name: Generate GitHub App token
+        if: steps.patch.outputs.tag != ''
+        id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+
+      - name: Create patch tag to trigger Docker workflow
+        if: steps.patch.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ steps.patch.outputs.tag }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"

@@ -81,3 +81,11 @@ Each run checks the account, series links, Komga counters and modification times
 ## Local development
 
 Use Go 1.26 or later. Export the environment variables above before running `go run ./cmd/mayergo serve`. The local listener defaults to `127.0.0.1:8080`. `LISTEN_ADDR` sets the bind address; `PORT` overrides its port. Run `go test -race ./...` and `go vet ./...` without live credentials.
+
+## GitHub Actions
+
+Pull requests to `main` and pushes to `main` run golangci-lint, race tests, vet, a static build and Compose validation. Stable version tags such as `1.0.0` or `v1.0.0` trigger a Trivy scan and a multi-platform image push to `ghcr.io/nicolaiort/mayergo` (amd64 and arm64). The Docker workflow uploads the scan report and CycloneDX SBOM.
+
+Install a GitHub App on this repository with write access to contents, issues, pull requests and workflows. Add `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY` as Actions secrets. Renovate runs weekdays at 04:00 UTC and enables rebase automerge for patch updates. Require the lint and test checks on `main` before enabling automerge.
+
+Push the first stable version tag manually. On Mondays at 07:00 UTC, the patch workflow increments the latest stable tag reachable from `main` if `go.mod`, `go.sum` or `Dockerfile` changed. Both scheduled workflows also support manual runs.
