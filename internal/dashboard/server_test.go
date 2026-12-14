@@ -43,6 +43,35 @@ func TestOAuthConfigValidation(t *testing.T) {
 	}
 }
 
+func TestCallbackFailure(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.FormValue("code") == "rejected" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = fmt.Fprint(w, `{"error":"invalid_client","error_description":"sensitive provider response"}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"access_token":"sensitive response"}`)
+	}))
+	defer provider.Close()
+	cfg, err := OAuthConfig("http://10.1.1.40:8099", "1", t.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Endpoint.TokenURL = provider.URL
+	s := Server{OAuth: cfg, Connect: func(context.Context, string) error { return errors.New("sensitive failure") }}
+	h := s.Handler()
+	for code, want := range map[string]string{"rejected": "client", "accepted": "account"} {
+		r := httptest.NewRequest("GET", "/oauth/callback?state=test&code="+code, nil)
+		r.AddCookie(&http.Cookie{Name: "mg_state", Value: "test"})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login/error/"+want || s.session != "" {
+			t.Errorf("%s: %d %s", code, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestLogin(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -56,7 +85,7 @@ func TestLogin(t *testing.T) {
 	cfg.Endpoint.TokenURL = provider.URL
 	s := Server{OAuth: cfg, Running: func() bool { return false }, Connect: func(ctx context.Context, v string) error {
 		if v != "owner" {
-			return errors.New("wrong account")
+			return ErrWrongOwner
 		}
 		return nil
 	}, Recent: func() ([]syncer.Report, error) {
@@ -87,7 +116,7 @@ func TestLogin(t *testing.T) {
 		t.Fatal("invalid state")
 	}
 	cb := "/oauth/callback?state=" + state.Value + "&code="
-	if request("GET", cb+"owner", nil).Code != 400 || request("GET", cb+"other", state).Code != 403 {
+	if request("GET", cb+"owner", nil).Header().Get("Location") != "/login/error/state" || request("GET", cb+"other", state).Header().Get("Location") != "/login/error/owner" {
 		t.Fatal("unexpected login")
 	}
 	result := request("GET", cb+"owner", state).Result()

@@ -119,10 +119,13 @@ func run(ctx context.Context, args []string) error {
 					return err
 				}
 				if err := store.Bind(id); err != nil {
-					return err
+					if errors.Is(err, history.ErrAccountMismatch) {
+						return dashboard.ErrWrongOwner
+					}
+					return dashboard.ErrOwnerStorage
 				}
 				if err := saveToken(pathToken, value); err != nil {
-					return err
+					return dashboard.ErrTokenStorage
 				}
 				notify()
 				return nil

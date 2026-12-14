@@ -5,6 +5,8 @@ import (
 	"mayergo/internal/syncer"
 )
 
+var ErrAccountMismatch = errors.New("AniList account mismatch")
+
 // Bind claims an empty installation once, even with concurrent callbacks.
 func (s *Store) Bind(id int) error {
 	if _, err := s.db.Exec(`INSERT INTO owner VALUES(1,?) ON CONFLICT(singleton) DO NOTHING`, id); err != nil {
@@ -15,7 +17,7 @@ func (s *Store) Bind(id int) error {
 		return err
 	}
 	if id != owner {
-		return errors.New("AniList account mismatch")
+		return ErrAccountMismatch
 	}
 	return nil
 }

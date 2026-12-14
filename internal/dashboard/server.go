@@ -75,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /series", s.saveSeries)
 	mux.HandleFunc("POST /sync", s.syncNow)
 	mux.HandleFunc("GET /login", s.login)
+	mux.HandleFunc("GET /login/error/{reason}", loginError)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
 	mux.HandleFunc("POST /logout", s.logout)
 	protected := http.NewCrossOriginProtection().Handler(mux)
@@ -101,14 +102,27 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, "mg_state", "", -1)
 	q := r.URL.Query()
 	if err != nil || cookie.Value == "" || cookie.Value != q.Get("state") || q.Get("code") == "" {
-		http.Error(w, "Invalid sign-in request. Please sign in again.", http.StatusBadRequest)
+		signInFailed(w, r, "state")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	token, err := s.OAuth.Exchange(ctx, q.Get("code"))
-	if err != nil || !token.Valid() || s.Connect(ctx, token.AccessToken) != nil {
-		http.Error(w, "Sign-in failed. Check your AniList account and configuration.", http.StatusForbidden)
+	if err != nil || !token.Valid() {
+		signInFailed(w, r, exchangeFailure(err))
+		return
+	}
+	if err := s.Connect(ctx, token.AccessToken); err != nil {
+		switch {
+		case errors.Is(err, ErrWrongOwner):
+			signInFailed(w, r, "owner")
+		case errors.Is(err, ErrOwnerStorage):
+			signInFailed(w, r, "database")
+		case errors.Is(err, ErrTokenStorage):
+			signInFailed(w, r, "storage")
+		default:
+			signInFailed(w, r, "account")
+		}
 		return
 	}
 	s.mu.Lock()
