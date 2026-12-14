@@ -7,11 +7,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
 	"mayergo/internal/anilist"
 	"mayergo/internal/config"
+	"mayergo/internal/history"
 	"mayergo/internal/komga"
 	"mayergo/internal/syncer"
 )
@@ -26,12 +29,13 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	usage := errors.New("usage: mayergo sync|serve [--config config.json] [--apply]")
+	usage := errors.New("usage: mayergo sync|serve [--config config.json] [--apply] [--full]")
 	if len(args) == 0 || args[0] != "sync" && args[0] != "serve" {
 		return usage
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	apply := flags.Bool("apply", false, "write progress to AniList")
+	full := flags.Bool("full", false, "ignore cached series")
 	path := flags.String("config", "config.json", "configuration file")
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -50,7 +54,16 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	runner := syncer.Runner{Config: cfg, Apply: *apply, Source: komga.New(cfg.URL, key), Target: anilist.New(token)}
+	dir := filepath.Join("data", strconv.Itoa(cfg.User))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	store, err := history.Open(filepath.Join(dir, "history.db"))
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	runner := syncer.Runner{Config: cfg, Apply: *apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key), Target: anilist.New(token)}
 	for ctx.Err() == nil {
 		err = runner.Run(ctx)
 		if args[0] == "sync" {

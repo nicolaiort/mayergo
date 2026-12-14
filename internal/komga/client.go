@@ -2,6 +2,7 @@ package komga
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/url"
@@ -48,12 +49,19 @@ func (c *Client) Books(ctx context.Context, id string) ([]syncer.Book, error) {
 	}
 	return books, nil
 }
-func (c *Client) MangaID(ctx context.Context, id string) (int, error) {
+func (c *Client) Series(ctx context.Context, id string) (syncer.SeriesInfo, error) {
+	var info syncer.SeriesInfo
 	var series struct {
-		Metadata struct{ Links []struct{ Label, URL string } }
+		LastModified                                     string
+		BooksCount, BooksReadCount, BooksInProgressCount *int
+		BooksMetadata                                    struct{ LastModified string }
+		Metadata                                         struct {
+			Title, LastModified string
+			Links               []struct{ Label, URL string }
+		}
 	}
 	if err := c.http.Do(ctx, c.base+"/api/v1/series/"+url.PathEscape(id), nil, false, &series); err != nil {
-		return 0, err
+		return info, err
 	}
 	var result int
 	for _, link := range series.Metadata.Links {
@@ -62,17 +70,21 @@ func (c *Client) MangaID(ctx context.Context, id string) (int, error) {
 		}
 		u, err := url.Parse(link.URL)
 		if err != nil || u.User != nil || !strings.EqualFold(u.Host, "anilist.co") || (u.Scheme != "https" && u.Scheme != "http") || !strings.HasPrefix(u.Path, "/manga/") {
-			return 0, errors.New("invalid AniList manga link")
+			return info, errors.New("invalid AniList manga link")
 		}
 		number, _, _ := strings.Cut(strings.TrimPrefix(u.Path, "/manga/"), "/")
 		n, err := strconv.ParseUint(number, 10, 31)
 		if err != nil || n == 0 || result != 0 && result != int(n) {
-			return 0, errors.New("invalid or conflicting AniList manga IDs")
+			return info, errors.New("invalid or conflicting AniList manga IDs")
 		}
 		result = int(n)
 	}
 	if result == 0 {
-		return 0, errors.New("missing anilist link")
+		return info, errors.New("missing anilist link")
 	}
-	return result, nil
+	info.ID, info.Title = result, series.Metadata.Title
+	if series.BooksCount != nil && series.BooksReadCount != nil && series.BooksInProgressCount != nil && series.LastModified != "" {
+		info.Version = fmt.Sprintf("%d:%d:%d:%s:%s:%s:%x", *series.BooksCount, *series.BooksReadCount, *series.BooksInProgressCount, series.LastModified, series.Metadata.LastModified, series.BooksMetadata.LastModified, sha256.Sum256([]byte(c.http.Value)))
+	}
+	return info, nil
 }

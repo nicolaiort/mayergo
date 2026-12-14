@@ -6,10 +6,14 @@ services:
       KOMGA_API_KEY_FILE: /run/secrets/komga
       ANILIST_TOKEN_FILE: /run/secrets/anilist
     volumes:
+      - data:/data
       - ./config.json:/config.json:ro
     secrets:
       - komga
       - anilist
+
+volumes:
+  data:
 
 secrets:
   komga:
