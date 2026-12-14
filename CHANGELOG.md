@@ -1,3 +1,8 @@
+## 0.2.1
+
+- Allow HTTP OAuth callbacks on private IP addresses in trusted LANs.
+- Report invalid `PUBLIC_URL`, missing AniList client ID and missing client secret separately.
+
 ## 0.2.0
 
 - Configure the Compose user and group with `PUID` and `PGUID`. The data volume is automatically assigned to the selected IDs before startup.
