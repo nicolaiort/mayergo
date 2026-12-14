@@ -1,3 +1,8 @@
+## 0.2.2
+
+- Distinguish AniList token exchange, account verification, owner mismatch and local storage failures during sign-in.
+- Redirect failed callbacks to a clean error URL and log diagnostic categories without credentials or provider response bodies.
+
 ## 0.2.1
 
 - Allow HTTP OAuth callbacks on private IP addresses in trusted LANs.
