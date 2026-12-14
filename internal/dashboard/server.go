@@ -72,14 +72,14 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, "mg_state", "", -1)
 	q := r.URL.Query()
 	if err != nil || cookie.Value == "" || cookie.Value != q.Get("state") || q.Get("code") == "" {
-		http.Error(w, "Ungültige Anmeldung. Bitte erneut anmelden.", 400)
+		http.Error(w, "Invalid sign-in request. Please sign in again.", 400)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	token, err := s.OAuth.Exchange(ctx, q.Get("code"))
 	if err != nil || !token.Valid() || s.Connect(ctx, token.AccessToken) != nil {
-		http.Error(w, "Anmeldung fehlgeschlagen. AniList-Konto und Konfiguration prüfen.", 403)
+		http.Error(w, "Sign-in failed. Check your AniList account and configuration.", 403)
 		return
 	}
 	s.mu.Lock()
@@ -117,7 +117,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		data.Running = s.Running()
 		runs, err := s.Recent()
 		if err != nil {
-			http.Error(w, "Verlauf nicht verfügbar", 500)
+			http.Error(w, "Sync history unavailable", 500)
 			return
 		}
 		data.Runs = runs
