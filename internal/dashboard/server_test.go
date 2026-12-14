@@ -14,6 +14,35 @@ import (
 	"mayergo/internal/syncer"
 )
 
+func TestLANCallback(t *testing.T) {
+	cfg, err := OAuthConfig("http://10.1.1.40:8099", "1", t.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RedirectURL != "http://10.1.1.40:8099/oauth/callback" {
+		t.Fatal(cfg.RedirectURL)
+	}
+}
+
+func TestOAuthConfigValidation(t *testing.T) {
+	for _, base := range []string{"http://localhost:8099", "http://127.0.0.1:8099", "http://[::1]:8099", "http://192.168.1.1", "http://172.16.0.1", "https://example.org"} {
+		if _, err := OAuthConfig(base, "1", t.Name()); err != nil {
+			t.Errorf("%s: %v", base, err)
+		}
+	}
+	for _, base := range []string{"http://example.org", "http://8.8.8.8", "http://10.1.1.40.example.org", "http://172.32.0.1", "http://10.1.1.40/path", "http://user@10.1.1.40", "ftp://10.1.1.40"} {
+		if _, err := OAuthConfig(base, "1", t.Name()); err == nil || !strings.Contains(err.Error(), "PUBLIC_URL") {
+			t.Errorf("%s: expected PUBLIC_URL error, got %v", base, err)
+		}
+	}
+	if _, err := OAuthConfig("https://example.org", "", t.Name()); err == nil || !strings.Contains(err.Error(), "ANILIST_CLIENT_ID") {
+		t.Fatalf("expected client ID error, got %v", err)
+	}
+	if _, err := OAuthConfig("https://example.org", "1", ""); err == nil || !strings.Contains(err.Error(), "ANILIST_CLIENT_SECRET") {
+		t.Fatalf("expected client secret error, got %v", err)
+	}
+}
+
 func TestLogin(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

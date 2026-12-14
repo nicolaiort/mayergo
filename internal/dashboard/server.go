@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -45,10 +46,24 @@ type Server struct {
 func OAuthConfig(base, id, secret string) (oauth2.Config, error) {
 	base = strings.TrimSuffix(base, "/")
 	u, err := url.Parse(base)
-	localHTTP := err == nil && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
-	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || strings.ContainsAny(base, "?#") || id == "" || secret == "" ||
-		(u.Scheme != "https" && !localHTTP) {
-		return oauth2.Config{}, errors.New("check PUBLIC_URL and AniList OAuth configuration")
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || strings.ContainsAny(base, "?#") {
+		return oauth2.Config{}, errors.New("PUBLIC_URL must be an origin without credentials, path, query or fragment")
+	}
+	if u.Scheme != "https" {
+		ip, _ := netip.ParseAddr(u.Hostname())
+		local := strings.EqualFold(u.Hostname(), "localhost") || ip.IsLoopback()
+		if u.Scheme != "http" || (!local && !ip.IsPrivate()) {
+			return oauth2.Config{}, errors.New("PUBLIC_URL requires HTTPS except on localhost, loopback or private IP addresses")
+		}
+		if !local {
+			slog.Warn("HTTP exposes OAuth callbacks and session cookies to network observers; use HTTPS outside trusted networks")
+		}
+	}
+	if strings.TrimSpace(id) == "" {
+		return oauth2.Config{}, errors.New("set ANILIST_CLIENT_ID")
+	}
+	if strings.TrimSpace(secret) == "" {
+		return oauth2.Config{}, errors.New("set ANILIST_CLIENT_SECRET or ANILIST_CLIENT_SECRET_FILE")
 	}
 	return oauth2.Config{ClientID: id, ClientSecret: secret, RedirectURL: base + "/oauth/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://anilist.co/api/v2/oauth/authorize", TokenURL: "https://anilist.co/api/v2/oauth/token", AuthStyle: oauth2.AuthStyleInParams}}, nil
 }

@@ -47,6 +47,8 @@ Setting an AniList access token directly or by file selects **headless mode** an
 
 `PORT` (default `8080`) sets the listener port, Compose host port and default public URL. Compose publishes on loopback. Behind a reverse proxy, set `PUBLIC_URL=https://mayergo.example.org`, forward the original Host header and register `https://mayergo.example.org/oauth/callback` with AniList.
 
+For a trusted LAN, mayergo accepts a private IP such as `PUBLIC_URL=http://10.1.1.40:8099`. Register `http://10.1.1.40:8099/oauth/callback` as the exact AniList redirect URL and open the dashboard using that same IP and port. HTTP leaves the OAuth callback and session cookie unencrypted. Use HTTPS for public addresses and non-localhost DNS names.
+
 Sessions expire after 12 hours, a restart, a new sign-in or sign-out. Background syncs continue using the saved token. Sign in again when it expires or revoke access on AniList. Protect the `data` volume and its backups: it holds each account's SQLite history and a separate `0600` access-token file.
 
 ## Series settings
