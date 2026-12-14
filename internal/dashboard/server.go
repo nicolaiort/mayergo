@@ -78,7 +78,30 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login/error/{reason}", loginError)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
 	mux.HandleFunc("POST /logout", s.logout)
-	protected := http.NewCrossOriginProtection().Handler(mux)
+	protection := http.NewCrossOriginProtection()
+	origin := strings.TrimSuffix(s.OAuth.RedirectURL, "/oauth/callback")
+	if origin != "" {
+		if err := protection.AddTrustedOrigin(origin); err != nil {
+			slog.Warn("Invalid dashboard origin for cross-origin protection", "origin", origin, "error", err)
+		}
+	}
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slog.Warn("Cross-origin request rejected",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"host", r.Host,
+			"origin", r.Header.Get("Origin"),
+			"sec_fetch_site", r.Header.Get("Sec-Fetch-Site"),
+			"referer", r.Header.Get("Referer"),
+		)
+		msg := "Rejected cross-origin request."
+		if origin != "" {
+			msg += " Open the dashboard at " + origin + " and retry."
+		}
+		msg += " If the problem persists, update your browser or disable extensions that modify Origin or Sec-Fetch-Site headers."
+		http.Error(w, msg, http.StatusForbidden)
+	}))
+	protected := protection.Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")

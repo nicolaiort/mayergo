@@ -141,6 +141,53 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+func TestCrossOriginProtection(t *testing.T) {
+	cfg, err := OAuthConfig("http://10.1.1.40:8099", "1", t.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Server{OAuth: cfg}
+	h := s.Handler()
+	post := func(host, origin, fetchSite string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://"+host+"/series", nil)
+		r.Host = host
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		if fetchSite != "" {
+			r.Header.Set("Sec-Fetch-Site", fetchSite)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	// Same-origin POST passes the CSRF check and reaches the auth check.
+	if w := post("10.1.1.40:8099", "http://10.1.1.40:8099", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("same-origin POST: got %d, want 401", w.Code)
+	}
+	if w := post("10.1.1.40:8099", "", "same-origin"); w.Code != http.StatusUnauthorized {
+		t.Errorf("same-origin fetch-site POST: got %d, want 401", w.Code)
+	}
+	// Trusted PUBLIC_URL origin passes even when the Host differs (proxy).
+	if w := post("internal:8080", "http://10.1.1.40:8099", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("trusted-origin POST: got %d, want 401", w.Code)
+	}
+	// Foreign origin is rejected with a hint, without leaking headers.
+	w := post("10.1.1.40:8099", "http://evil.example", "")
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "http://10.1.1.40:8099") {
+		t.Errorf("foreign-origin POST: got %d %q", w.Code, w.Body.String())
+	}
+	// Safe methods never trigger the CSRF check.
+	r := httptest.NewRequest("GET", "http://10.1.1.40:8099/series", nil)
+	r.Host = "10.1.1.40:8099"
+	r.Header.Set("Origin", "http://evil.example")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code == http.StatusForbidden {
+		t.Errorf("GET with foreign origin: got %d", w.Code)
+	}
+}
+
 func TestHistoryTimeZone(t *testing.T) {
 	zone, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
