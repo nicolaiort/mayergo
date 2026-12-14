@@ -1,3 +1,9 @@
+## 0.2.3
+
+- Trust the `PUBLIC_URL` origin for dashboard POST requests, fixing rejections behind proxies or alternate hostnames.
+- Log SQLite owner binding errors and rejected cross-origin requests with method, host, origin and fetch metadata (no credentials).
+- Show a helpful error page on CSRF rejection pointing at the configured dashboard URL.
+
 ## 0.2.2
 
 - Distinguish AniList token exchange, account verification, owner mismatch and local storage failures during sign-in.
