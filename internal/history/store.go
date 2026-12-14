@@ -28,7 +28,7 @@ func Open(path string) (*Store, error) {
 		err = migrateSeries(db)
 	}
 	if err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return &Store{db}, nil
@@ -40,7 +40,7 @@ func migrateSeries(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var version int
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
@@ -92,7 +92,7 @@ func (s *Store) Record(r syncer.Report) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec(`INSERT INTO runs(report) VALUES (?)`, data); err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (s *Store) Recent() ([]syncer.Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var reports []syncer.Report
 	for rows.Next() {
 		var data []byte

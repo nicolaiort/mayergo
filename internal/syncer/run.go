@@ -133,7 +133,7 @@ func (r Runner) Run(ctx context.Context) (err error) {
 			item.Decision = Decision{Action: "error", Reason: err.Error()}
 			report.Items = append(report.Items, item)
 			log.Error("series failed", "error", err)
-			if errors.Is(err, api.Unauthorized) || ctx.Err() != nil {
+			if errors.Is(err, api.ErrUnauthorized) || ctx.Err() != nil {
 				return err
 			}
 			continue

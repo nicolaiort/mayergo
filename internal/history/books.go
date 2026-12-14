@@ -46,7 +46,7 @@ func (s *Store) Classify(series syncer.SeriesInfo, books []syncer.Book) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.Query(`SELECT book,title,number,unit FROM mixed_books WHERE source=?`, series.Komga)
 	if err != nil {
 		return err
@@ -66,7 +66,7 @@ func (s *Store) Classify(series syncer.SeriesInfo, books []syncer.Book) error {
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer func() { _ = stmt.Close() }()
 	for i := range books {
 		b := &books[i]
 		if b.ID == "" {
@@ -92,7 +92,7 @@ func (s *Store) Books(source string) ([]syncer.Book, error) {
 }
 
 func readBooks(rows *sql.Rows) ([]syncer.Book, error) {
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var books []syncer.Book
 	for rows.Next() {
 		var b syncer.Book
@@ -109,7 +109,7 @@ func (s *Store) SetBooks(source string, target int, units map[string]string) err
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	res, err := tx.Exec(`UPDATE series SET revision=revision+1 WHERE source=? AND target=? AND unit='mixed'`, source, target)
 	if err != nil {
 		return err

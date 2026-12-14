@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	if legacyID > 0 {
 		if err := store.Bind(legacyID); err != nil {
 			return err
@@ -131,7 +131,7 @@ func run(ctx context.Context, args []string) error {
 				return err
 			}
 			server := http.Server{Handler: web.Handler(), ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
-			defer server.Close()
+			defer func() { _ = server.Close() }()
 			slog.Info("dashboard ready", "address", addr)
 			go func() { stopped <- server.Serve(listener) }()
 		} else if token == "" {
@@ -197,7 +197,7 @@ func saveToken(path, value string) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	_, err = f.WriteString(value)
 	closeErr := f.Close()
 	if err != nil {

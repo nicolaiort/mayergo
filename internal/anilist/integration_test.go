@@ -44,18 +44,18 @@ func TestSync(t *testing.T) {
 								id, page = "b", 1
 							}
 						}
-						fmt.Fprintf(w, `{"number":%d,"totalPages":%d,"content":[{"id":%q,"metadata":{"links":[{"label":"other","url":"x"},{"label":"anilist","url":%q}]}}]}`, page, total, id, link)
+						_, _ = fmt.Fprintf(w, `{"number":%d,"totalPages":%d,"content":[{"id":%q,"metadata":{"links":[{"label":"other","url":"x"},{"label":"anilist","url":%q}]}}]}`, page, total, id, link)
 						return
 					}
 					if r.URL.Query().Get("page") == "0" {
-						fmt.Fprint(w, `{"number":0,"totalPages":2,"content":[{"metadata":{"number":"1"},"readProgress":{"completed":true}}]}`)
+						_, _ = fmt.Fprint(w, `{"number":0,"totalPages":2,"content":[{"metadata":{"number":"1"},"readProgress":{"completed":true}}]}`)
 						return
 					}
 					if scenario == "page" {
 						w.WriteHeader(400)
 						return
 					}
-					fmt.Fprint(w, `{"number":1,"totalPages":2,"content":[{"metadata":{"number":"2"}}]}`)
+					_, _ = fmt.Fprint(w, `{"number":1,"totalPages":2,"content":[{"metadata":{"number":"2"}}]}`)
 					return
 				}
 				var req struct {
@@ -73,7 +73,7 @@ func TestSync(t *testing.T) {
 						w.WriteHeader(429)
 						return
 					}
-					fmt.Fprint(w, `{"data":{"Viewer":{"id":7}}}`)
+					_, _ = fmt.Fprint(w, `{"data":{"Viewer":{"id":7}}}`)
 				case strings.Contains(req.Query, "mutation"):
 					writes.Add(1)
 					args := req.Query
@@ -90,7 +90,7 @@ func TestSync(t *testing.T) {
 					if scenario == "disconnect" {
 						panic(http.ErrAbortHandler)
 					}
-					fmt.Fprint(w, `{"data":{"SaveMediaListEntry":{"id":8,"mediaId":42,"status":"CURRENT","value":1}}}`)
+					_, _ = fmt.Fprint(w, `{"data":{"SaveMediaListEntry":{"id":8,"mediaId":42,"status":"CURRENT","value":1}}}`)
 				default:
 					if req.Variables["id"] != 42 {
 						t.Error(req.Variables)
@@ -98,16 +98,16 @@ func TestSync(t *testing.T) {
 					n := reads.Add(1)
 					switch scenario {
 					case "graphql":
-						fmt.Fprint(w, `{"errors":[{"message":"failure"}]}`)
+						_, _ = fmt.Fprint(w, `{"errors":[{"message":"failure"}]}`)
 						return
 					case "forbidden":
 						w.WriteHeader(403)
 						return
 					case "omitted":
-						fmt.Fprint(w, `{"data":{"Media":{"id":42,"format":"MANGA","chapters":null,"volumes":null}}}`)
+						_, _ = fmt.Fprint(w, `{"data":{"Media":{"id":42,"format":"MANGA","chapters":null,"volumes":null}}}`)
 						return
 					case "novel":
-						fmt.Fprint(w, `{"data":{"Media":{"id":42,"format":"NOVEL","chapters":null,"volumes":null,"mediaListEntry":null}}}`)
+						_, _ = fmt.Fprint(w, `{"data":{"Media":{"id":42,"format":"NOVEL","chapters":null,"volumes":null,"mediaListEntry":null}}}`)
 						return
 					}
 					progress := writes.Load()
@@ -118,7 +118,7 @@ func TestSync(t *testing.T) {
 					if create && progress == 0 {
 						entry = "null"
 					}
-					fmt.Fprintf(w, `{"data":{"Media":{"id":42,"format":"MANGA","chapters":null,"volumes":1,"mediaListEntry":%s}}}`, entry)
+					_, _ = fmt.Fprintf(w, `{"data":{"Media":{"id":42,"format":"MANGA","chapters":null,"volumes":1,"mediaListEntry":%s}}}`, entry)
 				}
 			}))
 			defer server.Close()
@@ -130,7 +130,7 @@ func TestSync(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer store.Close()
+			defer func() { _ = store.Close() }()
 			catalog := []syncer.SeriesInfo{{Komga: "s", ID: 42}, {Komga: "b", ID: 42}}
 			if err := store.Reconcile(cfg.URL, catalog); err != nil {
 				t.Fatal(err)

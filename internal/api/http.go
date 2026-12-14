@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var Unauthorized = errors.New("authorization failed")
+var ErrUnauthorized = errors.New("authorization failed")
 var client = http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 type Client struct {
@@ -77,10 +77,10 @@ func (c *Client) Do(ctx context.Context, url string, body []byte, write bool, ou
 			code := resp.StatusCode
 			c.schedule(resp.Header, code)
 			data, readErr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			switch {
 			case code == 401 || code == 403:
-				return Unauthorized
+				return ErrUnauthorized
 			case code == 200 && readErr == nil:
 				if json.Unmarshal(data, out) != nil {
 					return errors.New("invalid API response")

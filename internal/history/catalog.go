@@ -27,7 +27,7 @@ func (s *Store) Reconcile(instance string, series []syncer.SeriesInfo) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.Exec(`UPDATE series SET present=0`); err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func (s *Store) Reconcile(instance string, series []syncer.SeriesInfo) error {
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer func() { _ = stmt.Close() }()
 	for i := range series {
 		row := &series[i]
 		initial := "auto"
@@ -63,7 +63,7 @@ func (s *Store) Catalog() ([]syncer.SeriesInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var series []syncer.SeriesInfo
 	for rows.Next() {
 		var item syncer.SeriesInfo
@@ -83,7 +83,7 @@ func (s *Store) SetUnit(source string, target int, unit string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	res, err := tx.Exec(`UPDATE series SET unit=?,revision=revision+1 WHERE source=? AND target=? AND problem='' AND present=1`, unit, source, target)
 	if err != nil {
 		return err

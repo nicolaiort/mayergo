@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -44,8 +45,9 @@ type Server struct {
 func OAuthConfig(base, id, secret string) (oauth2.Config, error) {
 	base = strings.TrimSuffix(base, "/")
 	u, err := url.Parse(base)
+	localHTTP := err == nil && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || strings.ContainsAny(base, "?#") || id == "" || secret == "" ||
-		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"))) {
+		(u.Scheme != "https" && !localHTTP) {
 		return oauth2.Config{}, errors.New("check PUBLIC_URL and AniList OAuth configuration")
 	}
 	return oauth2.Config{ClientID: id, ClientSecret: secret, RedirectURL: base + "/oauth/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://anilist.co/api/v2/oauth/authorize", TokenURL: "https://anilist.co/api/v2/oauth/token", AuthStyle: oauth2.AuthStyleInParams}}, nil
@@ -84,14 +86,14 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, "mg_state", "", -1)
 	q := r.URL.Query()
 	if err != nil || cookie.Value == "" || cookie.Value != q.Get("state") || q.Get("code") == "" {
-		http.Error(w, "Invalid sign-in request. Please sign in again.", 400)
+		http.Error(w, "Invalid sign-in request. Please sign in again.", http.StatusBadRequest)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	token, err := s.OAuth.Exchange(ctx, q.Get("code"))
 	if err != nil || !token.Valid() || s.Connect(ctx, token.AccessToken) != nil {
-		http.Error(w, "Sign-in failed. Check your AniList account and configuration.", 403)
+		http.Error(w, "Sign-in failed. Check your AniList account and configuration.", http.StatusForbidden)
 		return
 	}
 	s.mu.Lock()
@@ -99,7 +101,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	s.session = rand.Text()
 	s.expires = time.Now().Add(12 * time.Hour)
 	s.cookie(w, "mg_session", s.session, 43200)
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) authenticated(r *http.Request) bool {
@@ -114,7 +116,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		s.session = ""
 	}
 	s.cookie(w, "mg_session", "", -1)
-	http.Redirect(w, r, "/", 303)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 func (s *Server) syncNow(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
@@ -140,13 +142,13 @@ func (s *Server) saveSeries(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", 400)
+		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
 	source := r.PostForm.Get("source")
 	target, err := strconv.Atoi(r.PostForm.Get("target"))
 	if err != nil || target <= 0 || source == "" {
-		http.Error(w, "Invalid series", 400)
+		http.Error(w, "Invalid series", http.StatusBadRequest)
 		return
 	}
 	redirect := "/series?saved=1"
@@ -166,7 +168,7 @@ func (s *Server) saveSeries(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		http.Error(w, "Could not save. Refresh the series list and try again.", 409)
+		http.Error(w, "Could not save. Refresh the series list and try again.", http.StatusConflict)
 		return
 	}
 	s.Notify()
@@ -191,7 +193,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		data.Saved = r.URL.Query().Get("saved") == "1"
 		series, err := s.Library.Catalog()
 		if err != nil {
-			http.Error(w, "Series unavailable", 500)
+			http.Error(w, "Series unavailable", http.StatusInternalServerError)
 			return
 		}
 		data.Series = series
@@ -208,7 +210,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			}
 			data.Books, err = s.Library.Books(source)
 			if err != nil {
-				http.Error(w, "Books unavailable", 500)
+				http.Error(w, "Books unavailable", http.StatusInternalServerError)
 				return
 			}
 			if len(data.Books) == 0 && s.Running() {
@@ -219,7 +221,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		data.Running = s.Running()
 		runs, err := s.Recent()
 		if err != nil {
-			http.Error(w, "Sync history unavailable", 500)
+			http.Error(w, "Sync history unavailable", http.StatusInternalServerError)
 			return
 		}
 		data.Runs = runs
@@ -230,5 +232,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	view.Execute(w, data)
+	if err := view.Execute(w, data); err != nil {
+		slog.Error("render dashboard", "error", err)
+	}
 }

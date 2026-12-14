@@ -38,7 +38,7 @@ func pages[T any](ctx context.Context, c *Client, path string, body []byte) ([]T
 		}
 		endpoint := fmt.Sprintf("%s/api/v1/series%s?page=%d&size=100", c.base, path, i)
 		if err := c.http.Do(ctx, endpoint, body, false, &p); err != nil {
-			return nil, fmt.Errorf("Komga page %d: %w", i, err)
+			return nil, fmt.Errorf("komga page %d: %w", i, err)
 		}
 		if p.Number == nil || *p.Number != i || p.TotalPages == nil || *p.TotalPages < 0 || p.Content == nil || i > 0 && total != *p.TotalPages || (*p.TotalPages == 0) != (len(p.Content) == 0) {
 			return nil, errors.New("inconsistent Komga pagination")

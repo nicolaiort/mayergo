@@ -37,7 +37,7 @@ func (c *Client) request(ctx context.Context, query string, vars map[string]int,
 	}
 	for _, e := range res.Errors {
 		if e.Status == 401 || e.Status == 403 || e.Extensions.Code == "UNAUTHENTICATED" || e.Extensions.Code == "FORBIDDEN" {
-			return api.Unauthorized
+			return api.ErrUnauthorized
 		}
 	}
 	if len(res.Errors) > 0 || json.Unmarshal(res.Data, out) != nil {
@@ -117,7 +117,7 @@ func (c *Client) Save(ctx context.Context, id int, e *syncer.Entry, d syncer.Dec
 		}
 		return nil
 	}
-	if errors.Is(err, api.Unauthorized) || ctx.Err() != nil {
+	if errors.Is(err, api.ErrUnauthorized) || ctx.Err() != nil {
 		return err
 	}
 	check, readErr := c.Media(ctx, id)

@@ -17,7 +17,7 @@ import (
 func TestLogin(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"access_token":%q}`, r.FormValue("code"))
+		_, _ = fmt.Fprintf(w, `{"access_token":%q}`, r.FormValue("code"))
 	}))
 	defer provider.Close()
 	cfg, err := OAuthConfig("https://example.org", "1", t.Name())
@@ -88,7 +88,7 @@ func TestSeriesSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	rows := []syncer.SeriesInfo{{Komga: "s", ID: 42, Title: "Example"}}
 	if err := db.Reconcile("host", rows); err != nil {
 		t.Fatal(err)

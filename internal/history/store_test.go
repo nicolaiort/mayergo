@@ -50,7 +50,7 @@ func TestAutoMigration(t *testing.T) {
 	}
 	_, err = db.Exec(`CREATE TABLE series(source TEXT PRIMARY KEY,instance TEXT,target INTEGER,title TEXT,problem TEXT,present INTEGER,revision INTEGER,unit TEXT CHECK(unit IN ('off','chapter','volume','mixed')));
 	INSERT INTO series VALUES('existing','',2,'Example','',1,3,'off')`)
-	db.Close()
+	_ = db.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestAutoMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	rows := []syncer.SeriesInfo{{Komga: "existing", ID: 2}, {Komga: "new", ID: 1}}
 	if err := store.Reconcile("", rows); err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestAuto(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	api := &service{books: []syncer.Book{{Title: "Chapter 1", Number: "1", Completed: true}, {Title: "Band 2", Number: "1", Completed: true}}}
 	runner := syncer.Runner{Source: api, Target: api, Store: store, Apply: true}
 	if err := runner.Run(t.Context()); err != nil || api.writes != 0 {
@@ -93,7 +93,7 @@ func TestMixed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	api := &service{version: "a", books: []syncer.Book{
 		{ID: "c", Title: "Chapter 1", Number: "1", Completed: true},
 		{ID: "v", Title: "Vol. 1", Number: "1", Completed: true},
@@ -144,7 +144,7 @@ func TestIncremental(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer store.Close()
+		defer func() { _ = store.Close() }()
 		runner.Store = store
 		if err := runner.Run(t.Context()); (err != nil) != api.fail || api.calls != calls {
 			t.Fatalf("calls=%d err=%v", api.calls, err)
@@ -166,7 +166,7 @@ func TestIncremental(t *testing.T) {
 	if err := store.Bind(8); err == nil {
 		t.Fatal("owner changed after restart")
 	}
-	store.Close()
+	_ = store.Close()
 	run(1)
 	run(1)
 	runner.Apply = true
