@@ -1,0 +1,31 @@
+## v0.1.0
+
+### feat
+
+- link the GitHub repository in the dashboard footer
+- detect chapters and volumes automatically for new linked series
+- trigger a full sync from the authenticated dashboard
+- control AniList writes exclusively through SYNC_APPLY
+- replace JSON configuration with Komga discovery and per-series dashboard settings
+- configure the dashboard port and secrets through environment variables
+- add AniList OAuth login and a private sync dashboard
+- persist sync history and skip unchanged series with SQLite checkpoints
+- preview and apply progress from AniList links in Komga series metadata
+- read paginated Komga books and authenticated AniList media with throttling
+- validate mappings and calculate consecutive reading progress
+
+### refactor
+
+- address Go lint findings before enabling CI
+
+### docs
+
+- explain dashboard series modes and migration from JSON
+- switch the dashboard and setup guide to English
+- explain AniList sign-in and incremental sync behavior
+- explain credentials, series links and preview workflow
+
+### chore
+
+- license mayergo under Apache 2.0
+
