@@ -5,15 +5,19 @@ import (
 	"errors"
 	"flag"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"mayergo/internal/anilist"
 	"mayergo/internal/config"
+	"mayergo/internal/dashboard"
 	"mayergo/internal/history"
 	"mayergo/internal/komga"
 	"mayergo/internal/syncer"
@@ -50,10 +54,6 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	token, err := config.Secret("ANILIST_TOKEN_FILE")
-	if err != nil {
-		return err
-	}
 	dir := filepath.Join("data", strconv.Itoa(cfg.User))
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -63,20 +63,107 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	defer store.Close()
-	runner := syncer.Runner{Config: cfg, Apply: *apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key), Target: anilist.New(token)}
-	for ctx.Err() == nil {
-		err = runner.Run(ctx)
-		if args[0] == "sync" {
+	runner := syncer.Runner{Config: cfg, Apply: *apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key)}
+	var running atomic.Bool
+	wake := make(chan struct{}, 1)
+	pathToken := filepath.Join(dir, "anilist.token")
+	var token string
+	var stopped = make(chan error, 1)
+	if os.Getenv("ANILIST_TOKEN_FILE") != "" {
+		token, err = config.Secret("ANILIST_TOKEN_FILE")
+		if err != nil {
 			return err
 		}
-		if err != nil && ctx.Err() == nil {
-			slog.Error("run failed", "error", err)
+	} else {
+		data, err := os.ReadFile(pathToken)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		token = string(data)
+		if args[0] == "serve" {
+			secret, err := config.Secret("ANILIST_CLIENT_SECRET_FILE")
+			if err != nil {
+				return err
+			}
+			oauth, err := dashboard.OAuthConfig(os.Getenv("PUBLIC_URL"), os.Getenv("ANILIST_CLIENT_ID"), secret)
+			if err != nil {
+				return err
+			}
+			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Running: running.Load, Apply: *apply, Interval: cfg.Interval}
+			web.Connect = func(ctx context.Context, value string) error {
+				if err := anilist.New(value).Verify(ctx, cfg.User); err != nil {
+					return err
+				}
+				if err := saveToken(pathToken, value); err != nil {
+					return err
+				}
+				select {
+				case wake <- struct{}{}:
+				default:
+				}
+				return nil
+			}
+			addr := os.Getenv("LISTEN_ADDR")
+			if addr == "" {
+				addr = "127.0.0.1:8080"
+			}
+			listener, err := net.Listen("tcp", addr)
+			if err != nil {
+				return err
+			}
+			server := http.Server{Handler: web.Handler(), ReadTimeout: 10 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second}
+			defer server.Close()
+			slog.Info("dashboard ready", "address", addr)
+			go func() { stopped <- server.Serve(listener) }()
+		} else if token == "" {
+			return errors.New("sign in via serve first or configure ANILIST_TOKEN_FILE")
+		}
+	}
+	if token != "" {
+		runner.Target = anilist.New(token)
+	}
+	for ctx.Err() == nil {
+		if runner.Target != nil {
+			running.Store(true)
+			err = runner.Run(ctx)
+			running.Store(false)
+			if args[0] == "sync" {
+				return err
+			}
+			if err != nil && ctx.Err() == nil {
+				slog.Error("run failed", "error", err)
+			}
 		}
 		select {
+		case err := <-stopped:
+			return err
+		case <-wake:
+			data, err := os.ReadFile(pathToken)
+			if err != nil {
+				return err
+			}
+			runner.Target = anilist.New(string(data))
 		case <-ctx.Done():
 			return nil
 		case <-time.After(cfg.Interval):
 		}
 	}
 	return nil
+}
+
+func saveToken(path, value string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".token-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(value)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
 }

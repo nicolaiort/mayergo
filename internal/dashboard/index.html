@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mayergo · Synchronisation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#192342;font:16px/1.5 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:5vh 5%}header,section,summary,article{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:50px}strong{font-size:23px;letter-spacing:-1px}strong i{color:#5548cc}h1{font-size:clamp(28px,5vw,40px);margin:0;letter-spacing:-1.5px}p,small,time{color:#53617c}button,a{border:0;border-radius:10px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;background:#fff;color:#4537b8}a{display:inline-block;background:#5041cb;color:white;margin-top:12px}a:hover,button:hover{background:#302575;color:white}section{margin:28px 0}section div,details,aside{background:white;border:1px solid #dfe4ee;border-radius:15px}section div{flex:1;padding:16px;min-width:120px}b{display:block;font-size:26px}details{margin:10px 0;overflow:hidden}summary,article{padding:16px}summary{cursor:pointer}summary:before{content:'›';font-size:22px}details[open] summary:before{transform:rotate(90deg)}span{margin-left:auto;color:#156452;background:#e4f7ef;border-radius:8px;padding:4px 10px;font-size:14px}.bad{color:#972d28;background:#fff2ef}article{border-top:1px solid #eef0f6;overflow-wrap:anywhere}article small{flex:1;min-width:140px}aside{max-width:470px;padding:36px;margin:12vh auto}time{font-variant-numeric:tabular-nums}h2{font-size:19px;margin-top:38px}
+</style>
+<main><header><strong><i>▥</i> mayergo</strong>{{if .Logged}}<form method="post" action="/logout"><button>Abmelden</button></form>{{end}}</header>
+{{if .Logged}}
+<h1>Synchronisation</h1>
+<p>Komga → AniList · {{if .Apply}}Schreibmodus{{else}}Vorschau{{end}} · Intervall {{.Interval}} {{if .Running}}· <mark>Abgleich läuft …</mark>{{end}}</p>
+{{if .Runs}}{{with index .Runs 0}}
+<h2>Letzter Lauf</h2><section>
+<div><small>Geprüft</small><b>{{.Checked}}</b></div><div><small>Im Cache</small><b>{{.Cached}}</b></div>
+<div>{{if .Apply}}<small>Geändert</small><b>{{.Changed}}</b>{{else}}<small>Vorgeschlagen</small><b>{{.Proposed}}</b>{{end}}</div>
+<div><small>Serienfehler</small><b>{{.Failed}}</b></div></section>{{end}}
+<h2>Verlauf · UTC</h2>
+{{range $i,$run := .Runs}}<details {{if not $i}}open{{end}}><summary><time>{{.Started.Format "02.01.2006 · 15:04:05"}}</time> {{if .Apply}}{{.Changed}} geändert{{else}}{{.Proposed}} vorgeschlagen{{end}} <small>{{.Duration}}</small>{{if .Error}}<span class="bad">Fehler</span>{{else}}<span>Erfolgreich</span>{{end}}</summary>
+{{if .Error}}<article class="bad">{{.Error}}</article>{{end}}
+<article><small>{{.Checked}} geprüft · {{.Cached}} aus Cache · {{.Skipped}} übersprungen · {{.Failed}} fehlgeschlagen</small></article>
+{{range .Items}}<article>{{if .Title}}{{.Title}}{{else}}{{.Source}}{{end}} <small>{{if .ID}}#{{.ID}} · {{end}}{{.Reason}}</small>{{if .Field}}{{if eq .Field "progress"}}Kapitel{{else}}Band{{end}} {{.Old}} → {{.New}}{{end}}</article>{{end}}
+</details>{{end}}{{else}}<p>Der erste Lauf erscheint hier, sobald er abgeschlossen ist.</p>{{end}}
+{{else}}<aside><small>KOMGA → ANILIST</small><h1>Lesefortschritt</h1><p>Verbinde dein AniList-Konto, um die Synchronisation zu starten und den Verlauf einzusehen.</p><a href="/login">Mit AniList anmelden →</a></aside>{{end}}
+</main></html>
