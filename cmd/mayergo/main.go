@@ -50,7 +50,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	key, err := config.Secret("KOMGA_API_KEY_FILE")
+	key, err := config.Secret("KOMGA_API_KEY")
 	if err != nil {
 		return err
 	}
@@ -69,8 +69,8 @@ func run(ctx context.Context, args []string) error {
 	pathToken := filepath.Join(dir, "anilist.token")
 	var token string
 	var stopped = make(chan error, 1)
-	if os.Getenv("ANILIST_TOKEN_FILE") != "" {
-		token, err = config.Secret("ANILIST_TOKEN_FILE")
+	if os.Getenv("ANILIST_TOKEN") != "" || os.Getenv("ANILIST_TOKEN_FILE") != "" {
+		token, err = config.Secret("ANILIST_TOKEN")
 		if err != nil {
 			return err
 		}
@@ -81,11 +81,15 @@ func run(ctx context.Context, args []string) error {
 		}
 		token = string(data)
 		if args[0] == "serve" {
-			secret, err := config.Secret("ANILIST_CLIENT_SECRET_FILE")
+			secret, err := config.Secret("ANILIST_CLIENT_SECRET")
 			if err != nil {
 				return err
 			}
-			oauth, err := dashboard.OAuthConfig(os.Getenv("PUBLIC_URL"), os.Getenv("ANILIST_CLIENT_ID"), secret)
+			addr, publicURL, err := dashboardAddress()
+			if err != nil {
+				return err
+			}
+			oauth, err := dashboard.OAuthConfig(publicURL, os.Getenv("ANILIST_CLIENT_ID"), secret)
 			if err != nil {
 				return err
 			}
@@ -103,10 +107,6 @@ func run(ctx context.Context, args []string) error {
 				}
 				return nil
 			}
-			addr := os.Getenv("LISTEN_ADDR")
-			if addr == "" {
-				addr = "127.0.0.1:8080"
-			}
 			listener, err := net.Listen("tcp", addr)
 			if err != nil {
 				return err
@@ -116,7 +116,7 @@ func run(ctx context.Context, args []string) error {
 			slog.Info("dashboard ready", "address", addr)
 			go func() { stopped <- server.Serve(listener) }()
 		} else if token == "" {
-			return errors.New("sign in via serve first or configure ANILIST_TOKEN_FILE")
+			return errors.New("sign in via serve first or configure ANILIST_TOKEN or ANILIST_TOKEN_FILE")
 		}
 	}
 	if token != "" {
@@ -166,4 +166,26 @@ func saveToken(path, value string) error {
 		return closeErr
 	}
 	return os.Rename(f.Name(), path)
+}
+func dashboardAddress() (string, string, error) {
+	addr := os.Getenv("LISTEN_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", "", err
+	}
+	if override := os.Getenv("PORT"); override != "" {
+		port = override
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return "", "", errors.New("dashboard port must be between 1 and 65535")
+	}
+	base := os.Getenv("PUBLIC_URL")
+	if base == "" {
+		base = "http://localhost:" + port
+	}
+	return net.JoinHostPort(host, port), base, nil
 }

@@ -69,10 +69,17 @@ func parse(r io.Reader) (Config, error) {
 }
 
 func Secret(env string) (string, error) {
-	b, err := os.ReadFile(os.Getenv(env))
-	s := strings.TrimSpace(string(b))
-	if err != nil || s == "" || strings.ContainsAny(s, "\r\n") {
-		return "", fmt.Errorf("check secret file for %s", env)
+	s := os.Getenv(env)
+	if s == "" {
+		b, err := os.ReadFile(os.Getenv(env + "_FILE"))
+		if err != nil {
+			return "", fmt.Errorf("set %s or check %s_FILE", env, env)
+		}
+		s = string(b)
+	}
+	s = strings.TrimSpace(s)
+	if s == "" || strings.ContainsAny(s, "\r\n") {
+		return "", fmt.Errorf("invalid secret for %s", env)
 	}
 	return s, nil
 }

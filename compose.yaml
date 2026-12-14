@@ -3,25 +3,22 @@ services:
     build: .
     read_only: true
     environment:
+      KOMGA_API_KEY: "${KOMGA_API_KEY:-}"
       KOMGA_API_KEY_FILE: /run/secrets/komga
+      ANILIST_CLIENT_SECRET: "${ANILIST_CLIENT_SECRET:-}"
       ANILIST_CLIENT_SECRET_FILE: /run/secrets/anilist_client
+      ANILIST_TOKEN: "${ANILIST_TOKEN:-}"
+      ANILIST_TOKEN_FILE: "${ANILIST_TOKEN_FILE:-}"
       ANILIST_CLIENT_ID: "${ANILIST_CLIENT_ID:-}"
-      PUBLIC_URL: "${PUBLIC_URL:-http://localhost:8080}"
-      LISTEN_ADDR: ":8080"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      PORT: "${PORT:-8080}"
+      LISTEN_ADDR: ":${PORT:-8080}"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${PORT:-8080}:${PORT:-8080}"
     volumes:
       - data:/data
       - ./config.json:/config.json:ro
-    secrets:
-      - komga
-      - anilist_client
+      - ./secrets:/run/secrets:ro
 
 volumes:
   data:
-
-secrets:
-  komga:
-    file: ./secrets/komga
-  anilist_client:
-    file: ./secrets/anilist_client
