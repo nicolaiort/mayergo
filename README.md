@@ -13,6 +13,7 @@ Sync one Komga user's reading progress to AniList. Komga is read-only. By defaul
 PORT=8080
 KOMGA_URL=http://komga:25600
 SYNC_INTERVAL=30m
+SYNC_APPLY=false
 SYNC_CREATE_MISSING=false
 ANILIST_CLIENT_ID=123
 ANILIST_CLIENT_SECRET=your-client-secret
@@ -64,13 +65,13 @@ Check `old`, `new`, manga ID and unit for a known series in preview. Stop the sc
 
 ```sh
 docker compose stop mayergo
-docker compose run --rm mayergo sync --full
-docker compose run --rm mayergo sync --apply
+docker compose run --rm -e SYNC_APPLY=false mayergo sync --full
+docker compose run --rm -e SYNC_APPLY=true mayergo sync
 ```
 
 Verify both progress fields on AniList. Repeating the same run should report `changed=0`. Only `CURRENT` entries are updated. `SYNC_CREATE_MISSING=true` allows new `CURRENT` entries with positive progress. Finishing a series does not automatically change its status.
 
-`docker compose up -d` resumes scheduled previews. Set `command: ["serve", "--apply"]` on the service for scheduled writes. `serve` waits `SYNC_INTERVAL` (default `30m`) after each run. Run only one instance per account: external changes are possible between the final check and a write. `sync` exits nonzero on errors.
+`SYNC_APPLY` controls all writes. Set it to `true` in `.env` and run `docker compose up -d --build --force-recreate` to enable writes. The default is `false` (preview), even with `SYNC_CREATE_MISSING=true`. Remove any old `--apply` flag from your startup command. `serve` waits `SYNC_INTERVAL` (default `30m`) after each run. Run only one instance per account: external changes are possible between the final check and a write. `sync` exits nonzero on errors.
 
 Each run checks the account, series links, Komga counters and modification times. Cached series skip book pages and AniList details. Errors are retried on the next run. Missing required counters or timestamps, switching modes and entries older than 24 hours trigger a fresh check. AniList-only changes or changes with identical counters may go unnoticed until then. Use `--full` to bypass the cache.
 

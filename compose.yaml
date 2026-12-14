@@ -5,6 +5,7 @@ services:
     environment:
       KOMGA_URL: "${KOMGA_URL:-http://komga:25600}"
       SYNC_INTERVAL: "${SYNC_INTERVAL:-30m}"
+      SYNC_APPLY: "${SYNC_APPLY:-false}"
       SYNC_CREATE_MISSING: "${SYNC_CREATE_MISSING:-false}"
       KOMGA_API_KEY: "${KOMGA_API_KEY:-}"
       KOMGA_API_KEY_FILE: /run/secrets/komga

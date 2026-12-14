@@ -14,6 +14,7 @@ type Config struct {
 	URL      string
 	Interval time.Duration
 	Create   bool
+	Apply    bool
 }
 
 func Load() (Config, error) {
@@ -32,6 +33,12 @@ func Load() (Config, error) {
 		c.Create, err = strconv.ParseBool(v)
 		if err != nil {
 			return Config{}, errors.New("invalid SYNC_CREATE_MISSING")
+		}
+	}
+	if v := os.Getenv("SYNC_APPLY"); v != "" {
+		c.Apply, err = strconv.ParseBool(v)
+		if err != nil {
+			return Config{}, errors.New("invalid SYNC_APPLY")
 		}
 	}
 	return c, nil

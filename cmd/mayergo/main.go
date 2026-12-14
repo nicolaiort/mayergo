@@ -33,12 +33,11 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	usage := errors.New("usage: mayergo sync|serve [--apply] [--full]")
+	usage := errors.New("usage: mayergo sync|serve [--full]")
 	if len(args) == 0 || args[0] != "sync" && args[0] != "serve" {
 		return usage
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	apply := flags.Bool("apply", false, "write progress to AniList")
 	full := flags.Bool("full", false, "ignore cached series")
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -70,7 +69,7 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	runner := syncer.Runner{Config: cfg, Apply: *apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key)}
+	runner := syncer.Runner{Config: cfg, Apply: cfg.Apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key)}
 	var running atomic.Bool
 	wake := make(chan struct{}, 1)
 	notify := func() {
@@ -106,7 +105,7 @@ func run(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Library: store, Notify: notify, Running: running.Load, Apply: *apply, Interval: cfg.Interval}
+			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Library: store, Notify: notify, Running: running.Load, Apply: cfg.Apply, Interval: cfg.Interval}
 			web.Connect = func(ctx context.Context, value string) error {
 				id, err := anilist.New(value).Viewer(ctx)
 				if err != nil {
