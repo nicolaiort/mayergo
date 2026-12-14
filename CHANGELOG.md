@@ -1,3 +1,9 @@
+## 0.2.0
+
+- Configure the Compose user and group with `PUID` and `PGUID`. The data volume is automatically assigned to the selected IDs before startup.
+- Set `TZ` to an IANA time zone such as `Europe/Berlin` for logs and dashboard history, including daylight saving changes. Stored timestamps remain in UTC.
+- Existing deployments default to `65532:65532` and `UTC`.
+
 ## 0.1.0
 
 ### feat
