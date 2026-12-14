@@ -46,15 +46,15 @@ func (c *Client) request(ctx context.Context, query string, vars map[string]int,
 	return nil
 }
 
-func (c *Client) Verify(ctx context.Context, user int) error {
+func (c *Client) Viewer(ctx context.Context) (int, error) {
 	var data struct{ Viewer struct{ ID int } }
 	if err := c.request(ctx, `query { Viewer { id } }`, nil, false, &data); err != nil {
-		return err
+		return 0, err
 	}
-	if data.Viewer.ID != user {
-		return errors.New("AniList account mismatch")
+	if data.Viewer.ID <= 0 {
+		return 0, errors.New("invalid AniList account")
 	}
-	return nil
+	return data.Viewer.ID, nil
 }
 
 const mediaQuery = `query ($id: Int!) {

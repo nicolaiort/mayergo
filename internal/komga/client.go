@@ -22,47 +22,86 @@ func New(base, key string) *Client {
 	return &Client{strings.TrimRight(base, "/"), api.Client{Header: "X-API-Key", Value: key}}
 }
 
-type page struct {
-	Number, TotalPages *int
-	Content            []struct {
-		Metadata     struct{ Number string }
-		ReadProgress struct{ Completed bool }
-	}
+type book struct {
+	ID           string
+	Metadata     struct{ Number, Title string }
+	ReadProgress struct{ Completed bool }
 }
 
-func (c *Client) Books(ctx context.Context, id string) ([]syncer.Book, error) {
-	var books []syncer.Book
-	pages := 1
-	for i := 0; i < pages; i++ {
-		var p page
-		endpoint := fmt.Sprintf("%s/api/v1/series/%s/books?page=%d&size=100", c.base, url.PathEscape(id), i)
-		if err := c.http.Do(ctx, endpoint, nil, false, &p); err != nil {
+func pages[T any](ctx context.Context, c *Client, path string, body []byte) ([]T, error) {
+	var all []T
+	total := 1
+	for i := 0; i < total; i++ {
+		var p struct {
+			Number, TotalPages *int
+			Content            []T
+		}
+		endpoint := fmt.Sprintf("%s/api/v1/series%s?page=%d&size=100", c.base, path, i)
+		if err := c.http.Do(ctx, endpoint, body, false, &p); err != nil {
 			return nil, fmt.Errorf("Komga page %d: %w", i, err)
 		}
-		if p.Number == nil || *p.Number != i || p.TotalPages == nil || *p.TotalPages < 0 || p.Content == nil || i > 0 && pages != *p.TotalPages || (*p.TotalPages == 0) != (len(p.Content) == 0) {
+		if p.Number == nil || *p.Number != i || p.TotalPages == nil || *p.TotalPages < 0 || p.Content == nil || i > 0 && total != *p.TotalPages || (*p.TotalPages == 0) != (len(p.Content) == 0) {
 			return nil, errors.New("inconsistent Komga pagination")
 		}
-		pages = *p.TotalPages
-		for _, b := range p.Content {
-			books = append(books, syncer.Book{Number: b.Metadata.Number, Completed: b.ReadProgress.Completed})
-		}
+		total = *p.TotalPages
+		all = append(all, p.Content...)
+	}
+	return all, nil
+}
+func (c *Client) Books(ctx context.Context, id string) ([]syncer.Book, error) {
+	rows, err := pages[book](ctx, c, "/"+url.PathEscape(id)+"/books", nil)
+	if err != nil {
+		return nil, err
+	}
+	books := make([]syncer.Book, 0, len(rows))
+	for _, b := range rows {
+		books = append(books, syncer.Book{ID: b.ID, Title: b.Metadata.Title, Number: b.Metadata.Number, Completed: b.ReadProgress.Completed})
 	}
 	return books, nil
 }
-func (c *Client) Series(ctx context.Context, id string) (syncer.SeriesInfo, error) {
-	var info syncer.SeriesInfo
-	var series struct {
-		LastModified                                     string
-		BooksCount, BooksReadCount, BooksInProgressCount *int
-		BooksMetadata                                    struct{ LastModified string }
-		Metadata                                         struct {
-			Title, LastModified string
-			Links               []struct{ Label, URL string }
+
+type seriesRow struct {
+	ID, Name                                         string
+	Deleted                                          bool
+	LastModified                                     string
+	BooksCount, BooksReadCount, BooksInProgressCount *int
+	BooksMetadata                                    struct{ LastModified string }
+	Metadata                                         struct {
+		Title, LastModified string
+		Links               []struct{ Label, URL string }
+	}
+}
+
+func (c *Client) Discover(ctx context.Context) ([]syncer.SeriesInfo, error) {
+	rows, err := pages[seriesRow](ctx, c, "/list", []byte(`{}`))
+	if err != nil {
+		return nil, err
+	}
+	result := make([]syncer.SeriesInfo, 0, len(rows))
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if row.Deleted {
+			continue
 		}
+		if row.ID == "" || row.ID == "." || row.ID == ".." || seen[row.ID] {
+			return nil, errors.New("invalid or duplicate Komga series ID")
+		}
+		seen[row.ID] = true
+		info, err := c.mapping(row)
+		info.Komga = row.ID
+		info.Title = row.Metadata.Title
+		if info.Title == "" {
+			info.Title = row.Name
+		}
+		if err != nil {
+			info.Problem = err.Error()
+		}
+		result = append(result, info)
 	}
-	if err := c.http.Do(ctx, c.base+"/api/v1/series/"+url.PathEscape(id), nil, false, &series); err != nil {
-		return info, err
-	}
+	return result, nil
+}
+func (c *Client) mapping(series seriesRow) (syncer.SeriesInfo, error) {
+	var info syncer.SeriesInfo
 	var result int
 	for _, link := range series.Metadata.Links {
 		if !strings.EqualFold(strings.TrimSpace(link.Label), "anilist") {

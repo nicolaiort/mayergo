@@ -19,6 +19,15 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`PRAGMA busy_timeout=5000;
  CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, report BLOB NOT NULL);
+ CREATE TABLE IF NOT EXISTS owner(singleton INTEGER PRIMARY KEY CHECK(singleton=1), viewer INTEGER NOT NULL CHECK(viewer>0));
+ CREATE TABLE IF NOT EXISTS series(
+   source TEXT PRIMARY KEY, instance TEXT NOT NULL, target INTEGER NOT NULL,
+   title TEXT NOT NULL, problem TEXT NOT NULL, present INTEGER NOT NULL,
+   revision INTEGER NOT NULL DEFAULT 0,
+   unit TEXT NOT NULL DEFAULT 'off' CHECK(unit IN ('off','chapter','volume','mixed')));
+ CREATE TABLE IF NOT EXISTS mixed_books(
+   source TEXT NOT NULL, book TEXT NOT NULL, title TEXT NOT NULL, number TEXT NOT NULL,
+   unit TEXT NOT NULL DEFAULT '', PRIMARY KEY(source,book));
  CREATE TABLE IF NOT EXISTS cache(source TEXT PRIMARY KEY, version TEXT NOT NULL, checked INTEGER NOT NULL);`)
 	if err != nil {
 		db.Close()

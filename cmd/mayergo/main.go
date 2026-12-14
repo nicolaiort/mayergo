@@ -33,20 +33,19 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	usage := errors.New("usage: mayergo sync|serve [--config config.json] [--apply] [--full]")
+	usage := errors.New("usage: mayergo sync|serve [--apply] [--full]")
 	if len(args) == 0 || args[0] != "sync" && args[0] != "serve" {
 		return usage
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	apply := flags.Bool("apply", false, "write progress to AniList")
 	full := flags.Bool("full", false, "ignore cached series")
-	path := flags.String("config", "config.json", "configuration file")
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		return nil
 	} else if err != nil || flags.NArg() != 0 {
 		return usage
 	}
-	cfg, err := config.Load(*path)
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
@@ -54,7 +53,10 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join("data", strconv.Itoa(cfg.User))
+	dir, legacyID, err := dataDirectory("data")
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -63,9 +65,20 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	defer store.Close()
+	if legacyID > 0 {
+		if err := store.Bind(legacyID); err != nil {
+			return err
+		}
+	}
 	runner := syncer.Runner{Config: cfg, Apply: *apply, Full: *full, Store: store, Source: komga.New(cfg.URL, key)}
 	var running atomic.Bool
 	wake := make(chan struct{}, 1)
+	notify := func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	}
 	pathToken := filepath.Join(dir, "anilist.token")
 	var token string
 	var stopped = make(chan error, 1)
@@ -93,18 +106,19 @@ func run(ctx context.Context, args []string) error {
 			if err != nil {
 				return err
 			}
-			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Running: running.Load, Apply: *apply, Interval: cfg.Interval}
+			web := dashboard.Server{OAuth: oauth, Recent: store.Recent, Library: store, Notify: notify, Running: running.Load, Apply: *apply, Interval: cfg.Interval}
 			web.Connect = func(ctx context.Context, value string) error {
-				if err := anilist.New(value).Verify(ctx, cfg.User); err != nil {
+				id, err := anilist.New(value).Viewer(ctx)
+				if err != nil {
+					return err
+				}
+				if err := store.Bind(id); err != nil {
 					return err
 				}
 				if err := saveToken(pathToken, value); err != nil {
 					return err
 				}
-				select {
-				case wake <- struct{}{}:
-				default:
-				}
+				notify()
 				return nil
 			}
 			listener, err := net.Listen("tcp", addr)
@@ -149,6 +163,27 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	return nil
+}
+
+// Reuse a single existing account's history, token and owner on upgrade.
+func dataDirectory(root string) (string, int, error) {
+	paths, err := filepath.Glob(filepath.Join(root, "*", "history.db"))
+	if err != nil {
+		return "", 0, err
+	}
+	dir := root
+	var owner int
+	for _, path := range paths {
+		id, err := strconv.Atoi(filepath.Base(filepath.Dir(path)))
+		if err != nil || id <= 0 {
+			continue
+		}
+		if owner != 0 {
+			return "", 0, errors.New("multiple legacy accounts: use one data volume per account")
+		}
+		dir, owner = filepath.Dir(path), id
+	}
+	return dir, owner, nil
 }
 
 func saveToken(path, value string) error {

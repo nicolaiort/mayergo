@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"mayergo/internal/history"
 	"mayergo/internal/syncer"
 )
 
@@ -65,5 +67,53 @@ func TestLogin(t *testing.T) {
 	request("POST", "/logout", session)
 	if strings.Contains(request("GET", "/", session).Body.String(), "Secret") {
 		t.Fatal("session still valid")
+	}
+}
+
+func TestSeriesSettings(t *testing.T) {
+	db, err := history.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows := []syncer.SeriesInfo{{Komga: "s", ID: 42, Title: "Example"}}
+	if err := db.Reconcile("host", rows); err != nil {
+		t.Fatal(err)
+	}
+	notifications := 0
+	s := Server{Library: db, session: "test", expires: time.Now().Add(time.Hour), Notify: func() { notifications++ }}
+	h := s.Handler()
+	request := func(method, path, body string, logged bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if logged {
+			r.AddCookie(&http.Cookie{Name: "mg_session", Value: "test"})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	const form = "source=s&target=42&unit=mixed"
+	if request("POST", "/series", form, false).Code != 401 {
+		t.Fatal("anonymous settings change")
+	}
+	if request("POST", "/series", form, true).Code != 303 {
+		t.Fatal("save failed")
+	}
+	if body := request("GET", "/series", "", true).Body.String(); !strings.Contains(body, "Manage books") {
+		t.Fatal(body)
+	}
+	if err := db.Classify(rows[0], []syncer.Book{{ID: "a", Title: "Ambiguous", Number: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if body := request("GET", "/series?source=s", "", true).Body.String(); !strings.Contains(body, "Ambiguous") {
+		t.Fatal(body)
+	}
+	if request("POST", "/series", "source=s&target=42&mode=books&book:a=volume", true).Code != 303 {
+		t.Fatal("book save failed")
+	}
+	books, err := db.Books("s")
+	if err != nil || len(books) != 1 || books[0].Unit != "volume" || notifications != 2 {
+		t.Fatal(books, err)
 	}
 }

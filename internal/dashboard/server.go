@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,13 @@ var page string
 var view = template.Must(template.New("dashboard").Parse(page))
 
 type Server struct {
+	Library interface {
+		Catalog() ([]syncer.SeriesInfo, error)
+		SetUnit(string, int, string) error
+		Books(string) ([]syncer.Book, error)
+		SetBooks(string, int, map[string]string) error
+	}
+	Notify   func()
 	OAuth    oauth2.Config
 	Recent   func() ([]syncer.Report, error)
 	Connect  func(context.Context, string) error
@@ -45,6 +53,8 @@ func OAuthConfig(base, id, secret string) (oauth2.Config, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.home)
+	mux.HandleFunc("GET /series", s.home)
+	mux.HandleFunc("POST /series", s.saveSeries)
 	mux.HandleFunc("GET /login", s.login)
 	mux.HandleFunc("GET /oauth/callback", s.callback)
 	mux.HandleFunc("POST /logout", s.logout)
@@ -104,6 +114,49 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, "mg_session", "", -1)
 	http.Redirect(w, r, "/", 303)
 }
+func (s *Server) saveSeries(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	logged := s.authenticated(r)
+	s.mu.Unlock()
+	if !logged {
+		http.Error(w, "Sign in first", http.StatusUnauthorized)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", 400)
+		return
+	}
+	source := r.PostForm.Get("source")
+	target, err := strconv.Atoi(r.PostForm.Get("target"))
+	if err != nil || target <= 0 || source == "" {
+		http.Error(w, "Invalid series", 400)
+		return
+	}
+	redirect := "/series?saved=1"
+	if r.PostForm.Get("mode") == "books" {
+		units := map[string]string{}
+		for name := range r.PostForm {
+			if id, ok := strings.CutPrefix(name, "book:"); ok {
+				units[id] = r.PostForm.Get(name)
+			}
+		}
+		err = s.Library.SetBooks(source, target, units)
+	} else {
+		unit := r.PostForm.Get("unit")
+		err = s.Library.SetUnit(source, target, unit)
+		if unit == "mixed" {
+			redirect += "&source=" + url.QueryEscape(source)
+		}
+	}
+	if err != nil {
+		http.Error(w, "Could not save. Refresh the series list and try again.", 409)
+		return
+	}
+	s.Notify()
+	http.Redirect(w, r, redirect, http.StatusSeeOther)
+}
+
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	logged := s.authenticated(r)
@@ -112,8 +165,41 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		Logged, Running, Apply bool
 		Interval               time.Duration
 		Runs                   []syncer.Report
+		Library, Saved         bool
+		Series                 []syncer.SeriesInfo
+		Selected               *syncer.SeriesInfo
+		Books                  []syncer.Book
 	}{Logged: logged, Apply: s.Apply, Interval: s.Interval}
-	if logged {
+	if logged && r.URL.Path == "/series" {
+		data.Library = true
+		data.Saved = r.URL.Query().Get("saved") == "1"
+		series, err := s.Library.Catalog()
+		if err != nil {
+			http.Error(w, "Series unavailable", 500)
+			return
+		}
+		data.Series = series
+		if source := r.URL.Query().Get("source"); source != "" {
+			for _, item := range series {
+				if item.Komga == source && item.Unit == "mixed" {
+					data.Selected = &item
+					break
+				}
+			}
+			if data.Selected == nil {
+				http.NotFound(w, r)
+				return
+			}
+			data.Books, err = s.Library.Books(source)
+			if err != nil {
+				http.Error(w, "Books unavailable", 500)
+				return
+			}
+			if len(data.Books) == 0 && s.Running() {
+				w.Header().Set("Refresh", "5")
+			}
+		}
+	} else if logged {
 		data.Running = s.Running()
 		runs, err := s.Recent()
 		if err != nil {

@@ -3,6 +3,9 @@ services:
     build: .
     read_only: true
     environment:
+      KOMGA_URL: "${KOMGA_URL:-http://komga:25600}"
+      SYNC_INTERVAL: "${SYNC_INTERVAL:-30m}"
+      SYNC_CREATE_MISSING: "${SYNC_CREATE_MISSING:-false}"
       KOMGA_API_KEY: "${KOMGA_API_KEY:-}"
       KOMGA_API_KEY_FILE: /run/secrets/komga
       ANILIST_CLIENT_SECRET: "${ANILIST_CLIENT_SECRET:-}"
@@ -17,7 +20,6 @@ services:
       - "127.0.0.1:${PORT:-8080}:${PORT:-8080}"
     volumes:
       - data:/data
-      - ./config.json:/config.json:ro
       - ./secrets:/run/secrets:ro
 
 volumes:

@@ -13,15 +13,16 @@ import (
 )
 
 type SeriesInfo struct {
-	ID             int
-	Title, Version string
+	Revision                             int
+	ID                                   int
+	Komga, Title, Version, Unit, Problem string
 }
 type Source interface {
-	Series(context.Context, string) (SeriesInfo, error)
+	Discover(context.Context) ([]SeriesInfo, error)
 	Books(context.Context, string) ([]Book, error)
 }
 type Target interface {
-	Verify(context.Context, int) error
+	Viewer(context.Context) (int, error)
 	Media(context.Context, int) (Media, error)
 	Save(context.Context, int, *Entry, Decision) error
 }
@@ -35,6 +36,10 @@ type Runner struct {
 }
 
 type History interface {
+	Bind(int) error
+	Reconcile(string, []SeriesInfo) error
+	Enabled(SeriesInfo) (bool, error)
+	Classify(SeriesInfo, []Book) error
 	Fresh(string, string) (bool, error)
 	Record(Report) error
 }
@@ -60,53 +65,49 @@ func (r Runner) Run(ctx context.Context) (err error) {
 		if err != nil {
 			report.Error = err.Error()
 		}
-		if r.Store != nil {
-			err = errors.Join(err, r.Store.Record(report))
-		}
+		err = errors.Join(err, r.Store.Record(report))
 		slog.Info("run summary", "apply", r.Apply, "checked", report.Checked, "changed", report.Changed, "proposed", report.Proposed, "skipped", report.Skipped, "cached", report.Cached, "failed", report.Failed)
 	}()
-	if err := r.Target.Verify(ctx, r.Config.User); err != nil {
+	user, err := r.Target.Viewer(ctx)
+	if err != nil {
 		return err
 	}
-	// Resolve all links first so neither side of a duplicate can write.
-	infos := make(map[string]SeriesInfo)
-	counts := make(map[int]int)
-	for _, s := range r.Config.Series {
-		info, err := r.Source.Series(ctx, s.Komga)
-		if err != nil {
-			report.Checked++
-			report.Failed++
-			report.Items = append(report.Items, Item{Source: s.Komga, Decision: Decision{Action: "error", Reason: err.Error()}})
-			slog.Error("mapping failed", "komga_id", s.Komga, "error", err)
-			if errors.Is(err, api.Unauthorized) || ctx.Err() != nil {
-				return err
-			}
-			continue
-		}
-		infos[s.Komga] = info
-		counts[info.ID]++
+	if err := r.Store.Bind(user); err != nil {
+		return err
 	}
-	for _, s := range r.Config.Series {
+	series, err := r.Source.Discover(ctx)
+	if err != nil {
+		return err
+	}
+	if err := r.Store.Reconcile(r.Config.URL, series); err != nil {
+		return err
+	}
+	counts := map[int]int{}
+	for _, s := range series {
+		if s.Unit != "off" {
+			counts[s.ID]++
+		}
+	}
+	for _, s := range series {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		info, ok := infos[s.Komga]
-		if !ok {
+		if s.Unit == "off" {
 			continue
 		}
 		report.Checked++
-		id := info.ID
-		item := Item{Source: s.Komga, ID: id, Title: info.Title}
+		id := s.ID
+		item := Item{Source: s.Komga, ID: id, Title: s.Title}
 		log := slog.With("komga_id", s.Komga, "anilist_id", id, "unit", s.Unit, "apply", r.Apply)
-		if counts[id] > 1 || s.ExpectedID != nil && *s.ExpectedID != id {
+		if counts[id] > 1 {
 			report.Failed++
-			item.Decision = Decision{Action: "error", Reason: "duplicate or unexpected AniList ID"}
+			item.Decision = Decision{Action: "error", Reason: "duplicate AniList ID"}
 			report.Items = append(report.Items, item)
-			log.Error("duplicate or unexpected AniList ID")
+			log.Error("duplicate AniList ID")
 			continue
 		}
-		if r.Store != nil && info.Version != "" {
-			fingerprint := fmt.Sprintf("%q:%d:%d:%s:%t:%t:%s", r.Config.URL, r.Config.User, id, s.Unit, r.Config.Create, r.Apply, info.Version)
+		if s.Version != "" {
+			fingerprint := fmt.Sprintf("%q:%d:%d:%s:%t:%t:%s:%d", r.Config.URL, user, id, s.Unit, r.Config.Create, r.Apply, s.Version, s.Revision)
 			item.Version = fmt.Sprintf("%x", sha256.Sum256([]byte(fingerprint)))
 			if !r.Full {
 				fresh, err := r.Store.Fresh(s.Komga, item.Version)
@@ -119,7 +120,14 @@ func (r Runner) Run(ctx context.Context) (err error) {
 				}
 			}
 		}
-		d, err := r.series(ctx, s, id)
+		decisions, err := r.series(ctx, s)
+		changed := false
+		for _, d := range decisions {
+			item.Decision = d
+			report.Items = append(report.Items, item)
+			log.Info(d.Action, "field", d.Field, "old", d.Old, "new", d.New, "reason", d.Reason)
+			changed = changed || d.Action != "skip"
+		}
 		if err != nil {
 			report.Failed++
 			item.Decision = Decision{Action: "error", Reason: err.Error()}
@@ -130,11 +138,8 @@ func (r Runner) Run(ctx context.Context) (err error) {
 			}
 			continue
 		}
-		item.Decision = d
-		report.Items = append(report.Items, item)
-		log.Info(d.Action, "field", d.Field, "old", d.Old, "new", d.New, "reason", d.Reason)
 		switch {
-		case d.Action == "skip":
+		case !changed:
 			report.Skipped++
 		case r.Apply:
 			report.Changed++
@@ -148,22 +153,69 @@ func (r Runner) Run(ctx context.Context) (err error) {
 	return nil
 }
 
-func (r Runner) series(ctx context.Context, s config.Series, id int) (Decision, error) {
+func (r Runner) series(ctx context.Context, s SeriesInfo) ([]Decision, error) {
 	books, err := r.Source.Books(ctx, s.Komga)
 	if err != nil {
-		return Decision{}, err
+		return nil, err
 	}
+	if s.Unit != "mixed" {
+		d, err := r.syncUnit(ctx, s, s.Unit, books)
+		if err != nil {
+			return nil, err
+		}
+		return []Decision{d}, nil
+	}
+	if err := r.Store.Classify(s, books); err != nil {
+		return nil, err
+	}
+	groups := map[string][]Book{}
+	for _, book := range books {
+		switch book.Unit {
+		case "chapter", "volume":
+			groups[book.Unit] = append(groups[book.Unit], book)
+		case "off":
+			continue
+		default:
+			return []Decision{{Action: "skip", Reason: "assign unclassified books in Series"}}, nil
+		}
+	}
+	var decisions []Decision
+	for _, unit := range []string{"chapter", "volume"} {
+		if len(groups[unit]) == 0 {
+			continue
+		}
+		d, err := r.syncUnit(ctx, s, unit, groups[unit])
+		if err != nil {
+			return decisions, err
+		}
+		decisions = append(decisions, d)
+	}
+	if len(decisions) == 0 {
+		return []Decision{{Action: "skip", Reason: "no selected books"}}, nil
+	}
+	return decisions, nil
+}
+
+func (r Runner) syncUnit(ctx context.Context, s SeriesInfo, unit string, books []Book) (Decision, error) {
+	id := s.ID
 	for attempt := 0; ; attempt++ {
 		m, err := r.Target.Media(ctx, id)
 		if err != nil {
 			return Decision{}, err
 		}
-		d := Decide(books, m, s.Unit, r.Config.Create)
+		d := Decide(books, m, unit, r.Config.Create)
 		if !r.Apply || d.Action == "skip" {
 			return d, nil
 		}
 		// Recompute against fresh data immediately before writing.
 		if attempt == 1 {
+			ok, err := r.Store.Enabled(s)
+			if err != nil {
+				return Decision{}, err
+			}
+			if !ok {
+				return Decision{Action: "skip", Reason: "settings changed"}, nil
+			}
 			return d, r.Target.Save(ctx, id, m.Entry, d)
 		}
 	}

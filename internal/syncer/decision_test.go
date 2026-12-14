@@ -32,10 +32,10 @@ func TestDecide(t *testing.T) {
 				if s == "d" {
 					s = "1.5"
 				}
-				books = append(books, Book{s, true})
+				books = append(books, Book{Number: s, Completed: true})
 			}
 			if c.name == "unfinished" {
-				books = append(books, Book{"3", false})
+				books = append(books, Book{Number: "3"})
 			}
 			d := Decide(books, Media{Entry: c.entry, Chapters: c.total}, c.unit, c.create)
 			if d.Action != c.action || d.Field != c.field || d.Old != c.old || d.New != c.next || d.Reason == "" {

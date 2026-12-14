@@ -3,8 +3,9 @@ package syncer
 import "strconv"
 
 type Book struct {
-	Number    string
-	Completed bool
+	ID, Title, Unit string
+	Number          string
+	Completed       bool
 }
 type Entry struct {
 	ID                        int

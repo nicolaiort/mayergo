@@ -3,9 +3,40 @@
 <title>mayergo · Sync overview</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f6fb;color:#192342;font:16px/1.5 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:5vh 5%}header,section,summary,article{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:50px}strong{font-size:23px;letter-spacing:-1px}strong i{color:#5548cc}h1{font-size:clamp(28px,5vw,40px);margin:0;letter-spacing:-1.5px}p,small,time{color:#53617c}button,a{border:0;border-radius:10px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;background:#fff;color:#4537b8}a{display:inline-block;background:#5041cb;color:white;margin-top:12px}a:hover,button:hover{background:#302575;color:white}section{margin:28px 0}section div,details,aside{background:white;border:1px solid #dfe4ee;border-radius:15px}section div{flex:1;padding:16px;min-width:120px}b{display:block;font-size:26px}details{margin:10px 0;overflow:hidden}summary,article{padding:16px}summary{cursor:pointer}summary:before{content:'›';font-size:22px}details[open] summary:before{transform:rotate(90deg)}span{margin-left:auto;color:#156452;background:#e4f7ef;border-radius:8px;padding:4px 10px;font-size:14px}.bad{color:#972d28;background:#fff2ef}article{border-top:1px solid #eef0f6;overflow-wrap:anywhere}article small{flex:1;min-width:140px}aside{max-width:470px;padding:36px;margin:12vh auto}time{font-variant-numeric:tabular-nums}h2{font-size:19px;margin-top:38px}
+nav,.setting{display:flex;align-items:center;gap:8px;flex-wrap:wrap}nav a,article a{margin:0;padding:8px 12px}select{font:inherit;color:inherit;background:white;border:1px solid #c9cce0;border-radius:8px;padding:8px}.setting{background:white;border-radius:12px;padding:14px;margin:8px 0}.setting label{flex:1;min-width:160px;overflow-wrap:anywhere}.setting small{display:block}.setting button,.save{background:#5041cb;color:white}.setting a{margin:0;background:#efedff;color:#4537b8}.save{position:sticky;bottom:15px;box-shadow:0 3px 14px #0002}
 </style>
-<main><header><strong><i>▥</i> mayergo</strong>{{if .Logged}}<form method="post" action="/logout"><button>Sign out</button></form>{{end}}</header>
+<main><header><strong><i>▥</i> mayergo</strong>{{if .Logged}}<nav><a href="/">Overview</a><a href="/series">Series</a><form method="post" action="/logout"><button>Sign out</button></form></nav>{{end}}</header>
 {{if .Logged}}
+{{if .Library}}
+{{if .Saved}}<p role="status">Settings saved. A sync has been queued.</p>{{end}}
+{{if .Selected}}
+<h1>{{.Selected.Title}}</h1>
+<p>Mixed series · Assign a unit to each book. Chapters and volumes count separately. Sync pauses for this series while any book is unassigned.</p>
+{{if .Books}}
+<form method="post" action="/series">
+<input type="hidden" name="mode" value="books"><input type="hidden" name="source" value="{{.Selected.Komga}}"><input type="hidden" name="target" value="{{.Selected.ID}}">
+{{range .Books}}
+<div class="setting"><label for="book-{{.ID}}">{{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}<small>Number: {{.Number}}</small></label>
+<select name="book:{{.ID}}" id="book-{{.ID}}">
+<option value="">Unassigned</option><option value="off" {{if eq .Unit "off"}}selected{{end}}>Ignore</option>
+<option value="chapter" {{if eq .Unit "chapter"}}selected{{end}}>Chapter</option><option value="volume" {{if eq .Unit "volume"}}selected{{end}}>Volume</option>
+</select></div>{{end}}
+<button class="save">Save book settings</button></form>
+{{else}}<p>No books yet. Refresh after the next sync.</p><a href="/series?source={{.Selected.Komga}}">Refresh books</a>{{end}}
+{{else}}
+<h1>Series</h1><p>New series start off. Choose what each Komga book represents. {{if .Apply}}Saving starts a sync that can write to AniList.{{else}}Saving starts a preview.{{end}}</p>
+{{range .Series}}
+<form class="setting" method="post" action="/series">
+<label for="series-{{.Komga}}">{{if .Title}}{{.Title}}{{else}}{{.Komga}}{{end}}<small>{{.Komga}}{{if .ID}} · AniList #{{.ID}}{{end}}</small></label>
+{{if .Problem}}<span class="bad">{{.Problem}}</span>{{else}}
+<input type="hidden" name="source" value="{{.Komga}}"><input type="hidden" name="target" value="{{.ID}}">
+{{if eq .Unit "mixed"}}<a href="/series?source={{.Komga}}">Manage books</a>{{end}}
+<select name="unit" id="series-{{.Komga}}"><option value="off">Off</option>
+<option value="chapter" {{if eq .Unit "chapter"}}selected{{end}}>Chapters</option><option value="volume" {{if eq .Unit "volume"}}selected{{end}}>Volumes</option><option value="mixed" {{if eq .Unit "mixed"}}selected{{end}}>Mixed</option></select>
+<button>Save</button>{{end}}</form>
+{{else}}<p>No series found yet. Check the latest sync on Overview.</p>{{end}}
+{{end}}
+{{else}}
 <h1>Sync overview</h1>
 <p>Komga → AniList · {{if .Apply}}Apply mode{{else}}Preview{{end}} · Interval {{.Interval}} {{if .Running}}· <mark>Sync in progress …</mark>{{end}}</p>
 {{if .Runs}}{{with index .Runs 0}}
@@ -19,5 +50,5 @@
 <article><small>{{.Checked}} checked · {{.Cached}} cached · {{.Skipped}} skipped · {{.Failed}} failed</small></article>
 {{range .Items}}<article>{{if .Title}}{{.Title}}{{else}}{{.Source}}{{end}} <small>{{if .ID}}#{{.ID}} · {{end}}{{.Reason}}</small>{{if .Field}}{{if eq .Field "progress"}}Chapter{{else}}Volume{{end}} {{.Old}} → {{.New}}{{end}}</article>{{end}}
 </details>{{end}}{{else}}<p>Your first sync will appear here once it finishes.</p>{{end}}
-{{else}}<aside><small>KOMGA → ANILIST</small><h1>Reading progress</h1><p>Connect your AniList account to start syncing and view your sync history.</p><a href="/login">Sign in with AniList →</a></aside>{{end}}
+{{end}}{{else}}<aside><small>KOMGA → ANILIST</small><h1>Reading progress</h1><p>Connect your AniList account to start syncing and view your sync history.</p><a href="/login">Sign in with AniList →</a></aside>{{end}}
 </main></html>

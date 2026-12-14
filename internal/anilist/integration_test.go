@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"mayergo/internal/config"
+	"mayergo/internal/history"
 	"mayergo/internal/komga"
 	"mayergo/internal/syncer"
 )
@@ -24,16 +25,26 @@ func TestSync(t *testing.T) {
 				unit = "volume"
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == "GET" {
-					if r.Header.Get("X-API-Key") == "" || !strings.HasPrefix(r.URL.Path, "/prefix/api/v1/series/") {
+				if strings.HasPrefix(r.URL.Path, "/prefix/") {
+					if r.Header.Get("X-API-Key") == "" || !strings.HasPrefix(r.URL.Path, "/prefix/api/v1/series") {
 						t.Error("invalid Komga request")
 					}
 					if !strings.HasSuffix(r.URL.Path, "/books") {
+						if r.Method != "POST" || r.URL.Path != "/prefix/api/v1/series/list" {
+							t.Error("invalid discovery request")
+						}
 						link := "https://anilist.co/manga/42/Title/"
 						if scenario == "badlink" {
 							link = "https://anilist.co/anime/42"
 						}
-						fmt.Fprintf(w, `{"metadata":{"links":[{"label":"other","url":"x"},{"label":"anilist","url":%q}]}}`, link)
+						id, page, total := "s", 0, 1
+						if scenario == "duplicate" {
+							total = 2
+							if r.URL.Query().Get("page") == "1" {
+								id, page = "b", 1
+							}
+						}
+						fmt.Fprintf(w, `{"number":%d,"totalPages":%d,"content":[{"id":%q,"metadata":{"links":[{"label":"other","url":"x"},{"label":"anilist","url":%q}]}}]}`, page, total, id, link)
 						return
 					}
 					if r.URL.Query().Get("page") == "0" {
@@ -114,15 +125,36 @@ func TestSync(t *testing.T) {
 			target := New(t.Name())
 			target.endpoint = server.URL
 			target.http.Spacing = 0
-			cfg := config.Config{User: 7, Create: true, Series: []config.Series{{Komga: "s", Unit: unit}}}
+			cfg := config.Config{URL: server.URL + "/prefix", Create: true}
+			store, err := history.Open(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			catalog := []syncer.SeriesInfo{{Komga: "s", ID: 42}, {Komga: "b", ID: 42}}
+			if err := store.Reconcile(cfg.URL, catalog); err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range catalog {
+				if err := store.SetUnit(s.Komga, 42, unit); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if scenario == "account" {
-				cfg.User = 5
+				if err := store.Bind(5); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if scenario == "duplicate" {
-				cfg.Series = append(cfg.Series, config.Series{Komga: "b", Unit: unit})
-			}
-			runner := syncer.Runner{Source: komga.New(server.URL+"/prefix", t.Name()), Target: target, Config: cfg, Apply: true}
+			runner := syncer.Runner{Source: komga.New(cfg.URL, t.Name()), Target: target, Config: cfg, Apply: true, Store: store}
 			switch scenario {
+			case "badlink":
+				if err := runner.Run(t.Context()); err != nil || writes.Load() != 0 || reads.Load() != 0 {
+					t.Fatal(err)
+				}
+				items, err := store.Catalog()
+				if err != nil || len(items) != 1 || items[0].Unit != "off" || items[0].Problem == "" {
+					t.Fatal(items, err)
+				}
 			case "update", "create", "disconnect", "rate":
 				for i, apply := range []bool{false, true, true} {
 					runner.Apply = apply
