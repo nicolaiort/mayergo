@@ -1,0 +1,18 @@
+services:
+  mayergo:
+    build: .
+    read_only: true
+    environment:
+      KOMGA_API_KEY_FILE: /run/secrets/komga
+      ANILIST_TOKEN_FILE: /run/secrets/anilist
+    volumes:
+      - ./config.json:/config.json:ro
+    secrets:
+      - komga
+      - anilist
+
+secrets:
+  komga:
+    file: ./secrets/komga
+  anilist:
+    file: ./secrets/anilist
