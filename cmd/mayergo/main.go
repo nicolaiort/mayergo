@@ -122,6 +122,7 @@ func run(ctx context.Context, args []string) error {
 					if errors.Is(err, history.ErrAccountMismatch) {
 						return dashboard.ErrWrongOwner
 					}
+					slog.Warn("AniList owner binding failed", "reason", "database", "error", err)
 					return dashboard.ErrOwnerStorage
 				}
 				if err := saveToken(pathToken, value); err != nil {
