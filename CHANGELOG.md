@@ -1,4 +1,4 @@
-## v0.1.0
+## 0.1.0
 
 ### feat
 
@@ -28,4 +28,3 @@
 ### chore
 
 - license mayergo under Apache 2.0
-
