@@ -48,6 +48,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	time.Local = cfg.Location
 	key, err := config.Secret("KOMGA_API_KEY")
 	if err != nil {
 		return err

@@ -46,8 +46,8 @@ footer{margin-top:42px;padding-top:18px;border-top:1px solid #dfe4ee;text-align:
 <div><small>Checked</small><b>{{.Checked}}</b></div><div><small>Cached</small><b>{{.Cached}}</b></div>
 <div>{{if .Apply}}<small>Updated</small><b>{{.Changed}}</b>{{else}}<small>Proposed</small><b>{{.Proposed}}</b>{{end}}</div>
 <div><small>Series errors</small><b>{{.Failed}}</b></div></section>{{end}}
-<h2>History · UTC</h2>
-{{range $i,$run := .Runs}}<details {{if not $i}}open{{end}}><summary><time>{{.Started.Format "2006-01-02 · 15:04:05"}}</time> {{if .Apply}}{{.Changed}} updated{{else}}{{.Proposed}} proposed{{end}} <small>{{.Duration}}</small>{{if .Error}}<span class="bad">Failed</span>{{else}}<span>Success</span>{{end}}</summary>
+<h2>History · {{.Location}}</h2>
+{{range $i,$run := .Runs}}<details {{if not $i}}open{{end}}><summary><time>{{(.Started.In $.Location).Format "2006-01-02 · 15:04:05 MST"}}</time> {{if .Apply}}{{.Changed}} updated{{else}}{{.Proposed}} proposed{{end}} <small>{{.Duration}}</small>{{if .Error}}<span class="bad">Failed</span>{{else}}<span>Success</span>{{end}}</summary>
 {{if .Error}}<article class="bad">{{.Error}}</article>{{end}}
 <article><small>{{.Checked}} checked · {{.Cached}} cached · {{.Skipped}} skipped · {{.Failed}} failed</small></article>
 {{range .Items}}<article>{{if .Title}}{{.Title}}{{else}}{{.Source}}{{end}} <small>{{if .ID}}#{{.ID}} · {{end}}{{.Reason}}</small>{{if .Field}}{{if eq .Field "progress"}}Chapter{{else}}Volume{{end}} {{.Old}} → {{.New}}{{end}}</article>{{end}}

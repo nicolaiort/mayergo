@@ -183,6 +183,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		Logged, Running, Apply bool
 		Interval               time.Duration
 		Runs                   []syncer.Report
+		Location               *time.Location
 		Library, Saved         bool
 		Series                 []syncer.SeriesInfo
 		Selected               *syncer.SeriesInfo
@@ -224,6 +225,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Sync history unavailable", http.StatusInternalServerError)
 			return
 		}
+		data.Location = time.Local
 		data.Runs = runs
 		if data.Running {
 			w.Header().Set("Refresh", "5")

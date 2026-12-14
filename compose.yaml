@@ -1,8 +1,35 @@
 services:
+  data-permissions:
+    image: docker.io/library/alpine:3.24
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    environment:
+      PUID: "${PUID:-65532}"
+      PGUID: "${PGUID:-65532}"
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        for id in "$$PUID" "$$PGUID"; do
+          case "$$id" in
+            ''|0*|*[!0-9]*) echo 'PUID and PGUID must be positive numeric IDs' >&2; exit 1 ;;
+          esac
+        done
+        chmod 700 /data
+        chown -Rh "$$PUID:$$PGUID" /data
+    volumes:
+      - data:/data
   mayergo:
     build: .
+    depends_on:
+      data-permissions:
+        condition: service_completed_successfully
+    user: "${PUID:-65532}:${PGUID:-65532}"
     read_only: true
     environment:
+      TZ: "${TZ:-UTC}"
       KOMGA_URL: "${KOMGA_URL:-http://komga:25600}"
       SYNC_INTERVAL: "${SYNC_INTERVAL:-30m}"
       SYNC_APPLY: "${SYNC_APPLY:-false}"

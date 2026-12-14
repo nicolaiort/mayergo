@@ -11,6 +11,9 @@ Sync one Komga user's reading progress to AniList. Komga is read-only. By defaul
 
 ```dotenv
 PORT=8080
+PUID=65532
+PGUID=65532
+TZ=Europe/Berlin
 KOMGA_URL=http://komga:25600
 SYNC_INTERVAL=30m
 SYNC_APPLY=false
@@ -28,7 +31,11 @@ Open [the dashboard](http://localhost:8080) and sign in with AniList. The first 
 
 ### Environment and secret files
 
-You can mix environment variables and files. A non-empty direct value takes precedence over its file. Compose mounts `./secrets` read-only at `/run/secrets`. For file-based deployments, make sure container UID 65532 can traverse the directory and read the files, including when upgrading from a `0700` directory.
+`PUID` and `PGUID` set the numeric user and group IDs in Compose (default `65532:65532`). Use positive IDs. A one-shot service sets ownership of the `data` volume before mayergo starts. When changing IDs, stop the stack with `docker compose down` and restart with `docker compose up -d --build` to reuse the existing volume. If running the image directly, pass `--user UID:GID` and make `/data` writable by that user.
+
+`TZ` accepts an IANA time zone such as `Europe/Berlin` (default `UTC`). Logs and dashboard history use local time including daylight saving changes. Stored timestamps remain in UTC.
+
+You can mix environment variables and files. A non-empty direct value takes precedence over its file. Compose mounts `./secrets` read-only at `/run/secrets`. For file-based deployments, make sure the configured container user can traverse the directory and read the files.
 
 | Direct value | File variable | Compose host file |
 | --- | --- | --- |

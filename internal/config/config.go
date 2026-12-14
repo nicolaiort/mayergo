@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata" // The scratch image has no system zoneinfo database.
 )
 
 type Config struct {
@@ -15,6 +16,7 @@ type Config struct {
 	Interval time.Duration
 	Create   bool
 	Apply    bool
+	Location *time.Location
 }
 
 func Load() (Config, error) {
@@ -40,6 +42,10 @@ func Load() (Config, error) {
 		if err != nil {
 			return Config{}, errors.New("invalid SYNC_APPLY")
 		}
+	}
+	c.Location, err = time.LoadLocation(os.Getenv("TZ"))
+	if err != nil {
+		return Config{}, errors.New("invalid TZ: use an IANA time zone such as Europe/Berlin")
 	}
 	return c, nil
 }

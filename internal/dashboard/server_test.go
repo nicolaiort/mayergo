@@ -83,6 +83,31 @@ func TestLogin(t *testing.T) {
 	}
 }
 
+func TestHistoryTimeZone(t *testing.T) {
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = old })
+	s := Server{session: "test", expires: time.Now().Add(time.Hour), Running: func() bool { return false }, Recent: func() ([]syncer.Report, error) {
+		return []syncer.Report{
+			{Started: time.Date(2026, 7, 1, 23, 0, 0, 0, time.UTC)},
+			{Started: time.Date(2026, 1, 1, 23, 0, 0, 0, time.UTC)},
+		}, nil
+	}}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(&http.Cookie{Name: "mg_session", Value: "test"})
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	for _, want := range []string{"History · Europe/Berlin", "2026-07-02 · 01:00:00 CEST", "2026-01-02 · 00:00:00 CET"} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
 func TestSeriesSettings(t *testing.T) {
 	db, err := history.Open(":memory:")
 	if err != nil {
