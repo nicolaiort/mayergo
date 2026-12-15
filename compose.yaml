@@ -1,6 +1,6 @@
 services:
   data-permissions:
-    image: docker.io/library/alpine:3.24
+    image: docker.io/library/alpine:3.25
     network_mode: none
     read_only: true
     cap_drop: [ALL]
